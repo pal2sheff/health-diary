@@ -1,0 +1,436 @@
+"""Собирает supabase/setup.sql из frontend/schema.json.
+
+    python -m backend.build_supabase_sql
+
+Полученный файл целиком выполняется в Supabase → SQL Editor. Его можно запускать
+повторно: данные сохраняются, функции и справочники обновляются.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SCHEMA = json.loads((ROOT / "frontend" / "schema.json").read_text("utf-8"))
+OUT = ROOT / "supabase" / "setup.sql"
+
+
+def q(s) -> str:
+    if s is None:
+        return "null"
+    if isinstance(s, bool):
+        return "true" if s else "false"
+    if isinstance(s, int):
+        return str(s)
+    return "'" + str(s).replace("'", "''") + "'"
+
+
+def lists_sql() -> str:
+    rows = []
+    rows += [("age", None, a["id"]) for a in SCHEMA["ageGroups"]]
+    rows += [("period", None, p["id"]) for p in SCHEMA["periods"]]
+    rows += [("menstrual", None, m["id"]) for m in SCHEMA["menstrualStatus"]]
+    rows += [("overall", None, o["id"]) for o in SCHEMA["overall"]]
+    items = []
+    for sex, d in SCHEMA["diaries"].items():
+        rows += [("reaction", sex, r["id"]) for r in d["tolerability"]["reactions"]]
+        if d["tolerability"].get("bloodPressure"):
+            rows.append(("bp", sex, "yes"))
+        for s in d["sections"]:
+            for it in s["items"]:
+                maxv = 10 if it["type"] == "scale" else it.get("max", 100)
+                items.append((it["id"], sex, s["id"], bool(s.get("na")), maxv))
+    out = "insert into hd_lists (kind, sex, id) values\n  " + ",\n  ".join(
+        f"({q(k)}, {q(s)}, {q(i)})" for k, s, i in rows) + ";\n"
+    out += "insert into hd_items (id, sex, section, na, maxv) values\n  " + ",\n  ".join(
+        f"({q(i)}, {q(s)}, {q(sec)}, {q(na)}, {q(m)})" for i, s, sec, na, m in items) + ";\n"
+    return out
+
+
+TEMPLATE = r"""-- =====================================================================
+--  Дневник здоровья — база данных для Supabase (PostgreSQL).
+--  Файл собран автоматически: python -m backend.build_supabase_sql
+--  Выполните его целиком в Supabase → SQL Editor → New query → Run.
+--  Повторный запуск безопасен: данные не удаляются.
+--
+--  Безопасность:
+--   * прямой доступ к таблицам из браузера закрыт (RLS без политик + revoke);
+--   * браузер может только вызывать функции hd_* ниже;
+--   * участник видит и меняет только свои записи (по хешу технического id браузера);
+--   * общая база доступна только с токеном владельца, выданным после ввода кода.
+-- =====================================================================
+
+create table if not exists hd_config (
+  id int primary key default 1 check (id = 1),
+  pepper text not null,
+  owner_code_hash text
+);
+insert into hd_config (id, pepper)
+values (1, encode(sha256(convert_to(gen_random_uuid()::text || gen_random_uuid()::text, 'UTF8')), 'hex'))
+on conflict (id) do nothing;
+
+create table if not exists hd_participants (
+  id bigserial primary key,
+  client_hash text not null,
+  sex text not null check (sex in ('female', 'male')),
+  age_group text not null,
+  start_date date not null,
+  cycle_day_at_start int,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (client_hash, sex)
+);
+create table if not exists hd_entries (
+  id bigserial primary key,
+  participant_id bigint not null references hd_participants(id) on delete cascade,
+  period text not null,
+  filled_at date not null,
+  data jsonb not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists hd_entries_participant on hd_entries(participant_id);
+create table if not exists hd_owner_tokens (
+  token_hash text primary key,
+  created_at timestamptz not null default now(),
+  last_used_at timestamptz
+);
+create table if not exists hd_owner_attempts (ts timestamptz not null default now());
+
+-- справочники из frontend/schema.json (пересоздаются при каждом запуске)
+drop table if exists hd_lists;
+drop table if exists hd_items;
+create table hd_lists (kind text not null, sex text, id text not null);
+create table hd_items (id text not null, sex text not null, section text not null, na boolean not null, maxv int not null,
+                       primary key (sex, id));
+__LISTS__
+
+-- закрываем прямой доступ к таблицам
+do $$
+declare t text;
+begin
+  foreach t in array array['hd_config','hd_participants','hd_entries','hd_owner_tokens','hd_owner_attempts','hd_lists','hd_items'] loop
+    execute format('alter table %I enable row level security', t);
+    execute format('revoke all on table %I from public', t);
+    if exists (select 1 from pg_roles where rolname = 'anon') then
+      execute format('revoke all on table %I from anon', t);
+    end if;
+    if exists (select 1 from pg_roles where rolname = 'authenticated') then
+      execute format('revoke all on table %I from authenticated', t);
+    end if;
+  end loop;
+end $$;
+
+-- ------------------------------------------------------------ вспомогательные
+create or replace function hd__err(msg text) returns void language plpgsql as $$
+begin raise exception using message = msg, errcode = 'P0001'; end $$;
+
+create or replace function hd__sha(t text) returns text language sql immutable as $$
+  select encode(sha256(convert_to(t, 'UTF8')), 'hex') $$;
+
+create or replace function hd__hash(p_client text) returns text
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+begin
+  if p_client is null or p_client !~ '^[A-Za-z0-9-]{16,64}$' then
+    perform hd__err('Не удалось определить браузер. Обновите страницу.');
+  end if;
+  return hd__sha((select pepper from hd_config where id = 1) || p_client);
+end $$;
+
+create or replace function hd__in(p_kind text, p_sex text, p_id text) returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select exists (select 1 from hd_lists where kind = p_kind and (p_sex is null or sex = p_sex) and id = p_id) $$;
+
+create or replace function hd__int(v jsonb, lo int, hi int, name text) returns int language plpgsql immutable as $$
+declare n numeric;
+begin
+  if v is null or jsonb_typeof(v) = 'null' or v = '""'::jsonb then return null; end if;
+  if jsonb_typeof(v) <> 'number' then perform hd__err('Некорректное значение: ' || name); end if;
+  n := v::text::numeric;
+  if n <> trunc(n) or n < lo or n > hi then perform hd__err('Значение вне допустимого диапазона: ' || name); end if;
+  return n::int;
+end $$;
+
+create or replace function hd__text(v jsonb) returns text language sql immutable as $$
+  select case when v is null or jsonb_typeof(v) <> 'string' then '' else left(btrim(v #>> '{}'), 1000) end $$;
+
+create or replace function hd__profile(p_sex text, p jsonb) returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare d date;
+begin
+  if p is null or jsonb_typeof(p) <> 'object' then perform hd__err('Не заполнены исходные данные'); end if;
+  if not hd__in('age', null, p->>'age_group') then perform hd__err('Выберите возрастную группу'); end if;
+  begin
+    if coalesce(p->>'start_date', '') !~ '^\d{4}-\d{2}-\d{2}$' then raise exception 'bad'; end if;
+    d := (p->>'start_date')::date;
+  exception when others then
+    perform hd__err('Некорректная дата начала применения');
+  end;
+  if d < current_date - 3650 or d > current_date + 90 then perform hd__err('Проверьте дату начала применения'); end if;
+  return jsonb_build_object(
+    'age_group', p->>'age_group',
+    'start_date', d,
+    'cycle_day_at_start', case when p_sex = 'female' then hd__int(p->'cycle_day_at_start', 1, 90, 'день цикла') end);
+end $$;
+
+create or replace function hd__data(p_sex text, p_period text, d jsonb) returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  na jsonb := coalesce(d->'na', '[]'::jsonb);
+  vals jsonb := coalesce(d->'values', '{}'::jsonb);
+  out_vals jsonb := '{}'::jsonb;
+  r jsonb := coalesce(d->'reactions', '[]'::jsonb);
+  res jsonb;
+  k text; v jsonb; it hd_items; x text;
+begin
+  if d is null or jsonb_typeof(d) <> 'object' then perform hd__err('Некорректные данные анкеты'); end if;
+  if jsonb_typeof(na) <> 'array' then perform hd__err('Некорректная отметка «Не применимо»'); end if;
+  for x in select jsonb_array_elements_text(na) loop
+    if not exists (select 1 from hd_items i where i.sex = p_sex and i.section = x and i.na) then
+      perform hd__err('Некорректная отметка «Не применимо»');
+    end if;
+  end loop;
+  na := coalesce((select jsonb_agg(distinct e order by e) from jsonb_array_elements_text(na) e), '[]'::jsonb);
+  if jsonb_typeof(vals) <> 'object' then perform hd__err('Некорректные оценки'); end if;
+  for k, v in select * from jsonb_each(vals) loop
+    select * into it from hd_items i where i.sex = p_sex and i.id = k;
+    if not found then perform hd__err('Неизвестный показатель: ' || k); end if;
+    continue when jsonb_typeof(v) = 'null' or na ? it.section;  -- пустое значение не превращается в ноль
+    out_vals := out_vals || jsonb_build_object(k, hd__int(v, 0, it.maxv, k));
+  end loop;
+  res := jsonb_build_object('values', out_vals, 'na', na, 'notes', hd__text(d->'notes'));
+  if p_sex = 'female' then
+    if d->>'menstrual_status' is not null and not hd__in('menstrual', null, d->>'menstrual_status') then
+      perform hd__err('Некорректный менструальный статус');
+    end if;
+    res := res || jsonb_build_object(
+      'menstrual_status', d->>'menstrual_status',
+      'cycle_day', case when d->>'menstrual_status' = 'menopause' then null else hd__int(d->'cycle_day', 1, 90, 'день цикла') end);
+  end if;
+  if p_period <> 'baseline' then
+    if jsonb_typeof(r) <> 'array' then perform hd__err('Некорректный список нежелательных реакций'); end if;
+    for x in select jsonb_array_elements_text(r) loop
+      if not hd__in('reaction', p_sex, x) then perform hd__err('Некорректный список нежелательных реакций'); end if;
+    end loop;
+    if d->>'overall' is not null and not hd__in('overall', null, d->>'overall') then
+      perform hd__err('Некорректная общая оценка');
+    end if;
+    res := res || jsonb_build_object(
+      'supp_count', hd__int(d->'supp_count', 0, 50, 'количество свечей'),
+      'reactions', coalesce((select jsonb_agg(distinct e order by e) from jsonb_array_elements_text(r) e), '[]'::jsonb),
+      'other_reactions', hd__text(d->'other_reactions'),
+      'overall', d->>'overall');
+    if hd__in('bp', p_sex, 'yes') then
+      res := res || jsonb_build_object(
+        'bp_sys', hd__int(d->'bp_sys', 60, 260, 'систолическое давление'),
+        'bp_dia', hd__int(d->'bp_dia', 30, 160, 'диастолическое давление'));
+    end if;
+  end if;
+  return res;
+end $$;
+
+create or replace function hd__state(p_hash text) returns jsonb
+language sql stable security definer set search_path = public, pg_temp as $$
+  select jsonb_build_object(
+    'profiles', coalesce((select jsonb_agg(jsonb_build_object(
+        'id', p.id, 'sex', p.sex, 'age_group', p.age_group, 'start_date', p.start_date,
+        'cycle_day_at_start', p.cycle_day_at_start) order by p.id)
+      from hd_participants p where p.client_hash = p_hash), '[]'::jsonb),
+    'entries', coalesce((select jsonb_agg(jsonb_build_object(
+        'id', e.id, 'participant_id', e.participant_id, 'sex', p.sex, 'period', e.period,
+        'filled_at', e.filled_at, 'data', e.data, 'created_at', e.created_at, 'updated_at', e.updated_at)
+        order by e.filled_at, e.id)
+      from hd_entries e join hd_participants p on p.id = e.participant_id where p.client_hash = p_hash), '[]'::jsonb))
+$$;
+
+-- ------------------------------------------------------------ API участника
+create or replace function hd_me(p_client text) returns jsonb
+language sql stable security definer set search_path = public, pg_temp as $$
+  select hd__state(hd__hash(p_client)) $$;
+
+create or replace function hd_save(p_client text, p_payload jsonb, p_entry_id bigint) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  h text := hd__hash(p_client);
+  v_sex text; v_period text; prof jsonb; dat jsonb; pid bigint; eid bigint; fd date;
+begin
+  if p_payload is null or jsonb_typeof(p_payload) <> 'object' or length(p_payload::text) > 30000 then
+    perform hd__err('Некорректный запрос');
+  end if;
+  if p_entry_id is not null then
+    select p.sex into v_sex from hd_entries e join hd_participants p on p.id = e.participant_id
+      where e.id = p_entry_id and p.client_hash = h;
+    if not found then perform hd__err('Запись не найдена'); end if;
+  else
+    v_sex := p_payload->>'sex';
+    if v_sex is null or v_sex not in ('female', 'male') then perform hd__err('Не выбран тип дневника'); end if;
+  end if;
+  v_period := p_payload->>'period';
+  if not hd__in('period', null, v_period) then perform hd__err('Выберите период заполнения'); end if;
+  prof := hd__profile(v_sex, p_payload->'profile');
+  dat := hd__data(v_sex, v_period, p_payload->'data');
+
+  insert into hd_participants (client_hash, sex, age_group, start_date, cycle_day_at_start)
+  values (h, v_sex, prof->>'age_group', (prof->>'start_date')::date, (prof->>'cycle_day_at_start')::int)
+  on conflict (client_hash, sex) do update
+    set age_group = excluded.age_group, start_date = excluded.start_date,
+        cycle_day_at_start = excluded.cycle_day_at_start, updated_at = now()
+  returning id into pid;
+
+  if p_entry_id is not null then
+    update hd_entries set period = v_period, data = dat, updated_at = now() where id = p_entry_id;
+    eid := p_entry_id;
+  else
+    if (select count(*) from hd_entries where participant_id = pid) >= 300 then
+      perform hd__err('Превышено допустимое количество анкет');
+    end if;
+    -- дата заполнения фиксируется автоматически (дата устройства, не дальше ±1 дня от сервера)
+    begin
+      fd := (p_payload->>'filled_at')::date;
+    exception when others then fd := null;
+    end;
+    if fd is null or abs(fd - current_date) > 1 then fd := current_date; end if;
+    insert into hd_entries (participant_id, period, filled_at, data) values (pid, v_period, fd, dat) returning id into eid;
+  end if;
+  return hd__state(h) || jsonb_build_object('saved_id', eid);
+end $$;
+
+create or replace function hd_delete_entry(p_client text, p_id bigint) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare h text := hd__hash(p_client); pid bigint;
+begin
+  select e.participant_id into pid from hd_entries e join hd_participants p on p.id = e.participant_id
+    where e.id = p_id and p.client_hash = h;
+  if not found then perform hd__err('Запись не найдена'); end if;
+  delete from hd_entries where id = p_id;
+  if not exists (select 1 from hd_entries where participant_id = pid) then
+    delete from hd_participants where id = pid;
+  end if;
+  return hd__state(h);
+end $$;
+
+create or replace function hd_delete_all(p_client text, p_sex text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare h text := hd__hash(p_client);
+begin
+  delete from hd_participants where client_hash = h and (p_sex is null or sex = p_sex);
+  return hd__state(h);
+end $$;
+
+-- ------------------------------------------------------------ владелец
+-- Код активации задаётся только в SQL Editor (функция недоступна из браузера):
+--   select hd_set_owner_code('длинный-случайный-код');
+create or replace function hd_set_owner_code(p_code text) returns text
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if p_code is null or length(p_code) < 12 then perform hd__err('Код должен быть не короче 12 символов'); end if;
+  update hd_config set owner_code_hash = hd__sha(p_code) where id = 1;
+  delete from hd_owner_tokens;  -- старые устройства отключаются
+  return 'Код владельца сохранён. Все ранее активированные устройства отключены.';
+end $$;
+
+-- Или сгенерировать надёжный код автоматически (код показывается один раз — сохраните его):
+--   select hd_new_owner_code();
+create or replace function hd_new_owner_code() returns text
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare c text := substr(replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''), 1, 32);
+begin
+  perform hd_set_owner_code(c);
+  return c;
+end $$;
+
+create or replace function hd__owner_ok(p_token text) returns boolean
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if p_token is null or length(p_token) > 200 then return false; end if;
+  update hd_owner_tokens set last_used_at = now() where token_hash = hd__sha(p_token);
+  return found;
+end $$;
+
+-- Возвращает {"token": ...} или {"error": ...}: ошибка не должна откатывать учёт неудачных попыток.
+create or replace function hd_owner_activate(p_code text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare ch text := (select owner_code_hash from hd_config where id = 1); tok text;
+begin
+  if ch is null then return jsonb_build_object('error', 'Режим владельца не настроен: задайте код в Supabase (см. README).'); end if;
+  delete from hd_owner_attempts where ts < now() - interval '1 day';
+  if (select count(*) from hd_owner_attempts where ts > now() - interval '15 minutes') >= 10 then
+    return jsonb_build_object('error', 'Слишком много попыток. Повторите через 15 минут.');
+  end if;
+  if p_code is null or hd__sha(btrim(p_code)) <> ch then
+    insert into hd_owner_attempts default values;
+    return jsonb_build_object('error', 'Неверный код активации');
+  end if;
+  tok := encode(sha256(convert_to(gen_random_uuid()::text || gen_random_uuid()::text || clock_timestamp()::text, 'UTF8')), 'hex');
+  insert into hd_owner_tokens (token_hash) values (hd__sha(tok));
+  return jsonb_build_object('token', tok);
+end $$;
+
+create or replace function hd_owner_check(p_token text) returns boolean
+language sql security definer set search_path = public, pg_temp as $$ select hd__owner_ok(p_token) $$;
+
+create or replace function hd_owner_logout(p_token text) returns boolean
+language sql security definer set search_path = public, pg_temp as $$
+  delete from hd_owner_tokens where token_hash = hd__sha(coalesce(p_token, '')) returning true $$;
+
+-- Обезличенные данные для вкладки «Все результаты» (без идентификаторов браузеров).
+create or replace function hd_owner_data(p_token text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if not hd__owner_ok(p_token) then raise exception using message = 'Доступ запрещён', errcode = '42501'; end if;
+  return jsonb_build_object(
+    'participants', coalesce((select jsonb_agg(jsonb_build_object(
+        'id', id, 'sex', sex, 'age_group', age_group, 'start_date', start_date,
+        'cycle_day_at_start', cycle_day_at_start) order by id) from hd_participants), '[]'::jsonb),
+    'entries', coalesce((select jsonb_agg(jsonb_build_object(
+        'id', id, 'participant_id', participant_id, 'period', period, 'filled_at', filled_at,
+        'data', data, 'created_at', created_at, 'updated_at', updated_at) order by participant_id, filled_at, id)
+      from hd_entries), '[]'::jsonb));
+end $$;
+
+-- Полная копия для резервного копирования (включая хеши, чтобы участники не потеряли историю после восстановления).
+create or replace function hd_owner_backup(p_token text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if not hd__owner_ok(p_token) then raise exception using message = 'Доступ запрещён', errcode = '42501'; end if;
+  return jsonb_build_object(
+    'format', 'health-diary-backup-1',
+    'created_at', now(),
+    'pepper', (select pepper from hd_config where id = 1),
+    'participants', coalesce((select jsonb_agg(to_jsonb(p) order by p.id) from hd_participants p), '[]'::jsonb),
+    'entries', coalesce((select jsonb_agg(to_jsonb(e) order by e.id) from hd_entries e), '[]'::jsonb));
+end $$;
+
+-- права: браузер (роль anon) может вызывать только публичные функции
+do $$
+declare f text;
+begin
+  for f in select p.oid::regprocedure::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+           where n.nspname = 'public' and p.proname like 'hd\_%' loop
+    execute 'revoke all on function ' || f || ' from public';
+    if exists (select 1 from pg_roles where rolname = 'anon') then
+      execute 'revoke all on function ' || f || ' from anon';
+    end if;
+    if exists (select 1 from pg_roles where rolname = 'authenticated') then
+      execute 'revoke all on function ' || f || ' from authenticated';
+    end if;
+  end loop;
+  if exists (select 1 from pg_roles where rolname = 'anon') then
+    grant execute on function hd_me(text), hd_save(text, jsonb, bigint), hd_delete_entry(text, bigint),
+      hd_delete_all(text, text), hd_owner_activate(text), hd_owner_check(text), hd_owner_logout(text),
+      hd_owner_data(text), hd_owner_backup(text) to anon;
+  end if;
+end $$;
+
+notify pgrst, 'reload schema';
+"""
+
+
+def main() -> None:
+    OUT.parent.mkdir(exist_ok=True)
+    OUT.write_text(TEMPLATE.replace("__LISTS__", lists_sql()).lstrip(), "utf-8")
+    print(f"Сохранено: {OUT}")
+
+
+if __name__ == "__main__":
+    main()

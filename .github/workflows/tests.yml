@@ -3,10 +3,21 @@ on: [push, pull_request]
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r requirements-dev.txt
+      - run: pip install -r requirements-dev.txt "psycopg[binary]"
+      - name: SQL собран из актуальной схемы анкет
+        run: python -m backend.build_supabase_sql && git diff --exit-code supabase/setup.sql
       - run: python -m pytest -q backend/tests
+        env:
+          HD_PG_DSN: postgresql://postgres:test@localhost:5432/postgres

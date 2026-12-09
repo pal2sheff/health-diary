@@ -1,4 +1,5 @@
-// Хранилище: сервер (рабочая версия) или localStorage (демо-версия).
+// Хранилище: собственный сервер FastAPI ("server"), Supabase ("supabase")
+// или localStorage браузера (демо-версия, "demo").
 const CFG = window.APP_CONFIG || { mode: "server", apiBase: "" };
 export const DEMO = CFG.mode === "demo";
 
@@ -182,5 +183,57 @@ const server = {
   ownerData: () => request("GET", "/api/owner/data", undefined, ownerHeaders()),
 };
 
-export const api = DEMO ? local : server;
+// ------------------------------------------------------------------ Supabase
+// Браузер вызывает только функции hd_* (supabase/setup.sql); прямого доступа к таблицам нет.
+async function rpc(fn, args) {
+  const key = CFG.supabaseKey || "";
+  const headers = { apikey: key, "Content-Type": "application/json" };
+  if (key.startsWith("eyJ")) headers.Authorization = `Bearer ${key}`; // устаревший формат anon-ключа
+  let res;
+  try {
+    res = await fetch(`${String(CFG.supabaseUrl || "").replace(/\/$/, "")}/rest/v1/rpc/${fn}`, {
+      method: "POST", headers, body: JSON.stringify(args), cache: "no-store",
+    });
+  } catch {
+    throw new Error("Нет соединения с сервером. Проверьте интернет и повторите попытку.");
+  }
+  let json = null;
+  try { json = await res.json(); } catch { /* пустой ответ */ }
+  if (!res.ok) {
+    const denied = res.status === 401 || res.status === 403 || (json && json.code === "42501");
+    const err = new Error(denied ? "Доступ запрещён" : (json && json.code === "P0001" && json.message) || `Ошибка сервера (${res.status})`);
+    err.status = denied ? 403 : res.status;
+    throw err;
+  }
+  return json;
+}
+const supa = {
+  me: () => rpc("hd_me", { p_client: clientId() }),
+  create: (payload) => rpc("hd_save", { p_client: clientId(), p_payload: payload, p_entry_id: null }),
+  update: (id, payload) => rpc("hd_save", { p_client: clientId(), p_payload: payload, p_entry_id: id }),
+  remove: (id) => rpc("hd_delete_entry", { p_client: clientId(), p_id: id }),
+  removeAll: (sex) => rpc("hd_delete_all", { p_client: clientId(), p_sex: sex || null }),
+  async ownerCheck() {
+    const t = ownerToken();
+    if (!t) return false;
+    try {
+      const ok = await rpc("hd_owner_check", { p_token: t });
+      if (!ok) safeDel(KEY_OWNER); // токен отозван
+      return !!ok;
+    } catch {
+      return false;
+    }
+  },
+  async ownerActivate(code) {
+    const r = await rpc("hd_owner_activate", { p_code: code });
+    if (!r || !r.token) throw new Error((r && r.error) || "Не удалось активировать режим владельца");
+    if (!safeSet(KEY_OWNER, r.token)) throw new Error("Браузер не позволяет сохранить настройки (возможно, включён приватный режим).");
+  },
+  async ownerLogout() {
+    try { await rpc("hd_owner_logout", { p_token: ownerToken() }); } finally { safeDel(KEY_OWNER); }
+  },
+  ownerData: () => rpc("hd_owner_data", { p_token: ownerToken() || "" }),
+};
+
+export const api = DEMO ? local : CFG.mode === "supabase" ? supa : server;
 export { todayIso };

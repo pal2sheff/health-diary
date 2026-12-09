@@ -1,0 +1,44 @@
+# Ежедневное резервное копирование общей базы Supabase.
+# Копия шифруется (AES-256) и хранится 90 дней как артефакт запуска (Actions → запуск → Artifacts).
+# Нужны секреты репозитория (Settings → Secrets and variables → Actions → Secrets):
+#   OWNER_ACTIVATION_CODE — код владельца, BACKUP_PASSPHRASE — пароль для шифрования копий.
+# Ежедневный запрос к базе также не даёт бесплатному проекту Supabase «уснуть» из-за неактивности.
+name: Резервное копирование
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Копия базы
+        env:
+          URL: ${{ vars.SUPABASE_URL }}
+          KEY: ${{ vars.SUPABASE_KEY }}
+          CODE: ${{ secrets.OWNER_ACTIVATION_CODE }}
+          PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          if [ -z "$URL" ] && [ -f deploy/supabase.json ]; then
+            URL=$(jq -r '.url // ""' deploy/supabase.json); KEY=$(jq -r '.publishable_key // ""' deploy/supabase.json)
+          fi
+          if [ -z "$URL" ]; then echo "Supabase ещё не подключён — копировать нечего."; exit 0; fi
+          test -n "$CODE" && test -n "$PASS" || { echo "Не заданы секреты OWNER_ACTIVATION_CODE и BACKUP_PASSPHRASE"; exit 1; }
+          rpc() { curl -sS --fail-with-body -X POST "${URL%/}/rest/v1/rpc/$1" -H "apikey: $KEY" -H "Content-Type: application/json" -d "$2"; }
+          TOKEN=$(rpc hd_owner_activate "$(jq -n --arg c "$CODE" '{p_code:$c}')" | jq -r '.token // empty')
+          test -n "$TOKEN" || { echo "Не удалось войти как владелец"; exit 1; }
+          rpc hd_owner_backup "$(jq -n --arg t "$TOKEN" '{p_token:$t}')" > backup.json
+          rpc hd_owner_logout "$(jq -n --arg t "$TOKEN" '{p_token:$t}')" > /dev/null
+          jq -e '.format == "health-diary-backup-1"' backup.json > /dev/null
+          echo "Участников: $(jq '.participants|length' backup.json), анкет: $(jq '.entries|length' backup.json)"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in backup.json -out "backup-$(date -u +%Y%m%d).json.enc" -pass env:PASS
+          shred -u backup.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backup-${{ github.run_id }}
+          path: backup-*.json.enc
+          retention-days: 90
