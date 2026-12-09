@@ -627,7 +627,8 @@ function renderMyHistory(sexArg) {
     }
     state.ownerData = null;
     destroyCharts();
-    renderMyHistory(sex);
+    // Пользователь мог уйти в другой раздел, пока шёл запрос: тогда не перерисовываем.
+    if (location.hash.startsWith("#/history")) renderMyHistory(sex);
   });
 }
 
@@ -682,7 +683,7 @@ async function renderResults(pid) {
   }
   if (!state.ownerData) {
     $app.innerHTML = '<div class="page empty">Загрузка…</div>';
-    if (!(await loadOwnerData())) return;
+    if (!(await loadOwnerData()) || !location.hash.startsWith("#/results")) return;
   }
   if (pid) return renderParticipant(pid);
   renderDashboard();
@@ -799,7 +800,7 @@ function renderDashboard() {
   ["fsex", "fage", "fper"].forEach((id) => document.getElementById(id).addEventListener("change", onFilter));
   document.getElementById("reload").onclick = async () => {
     destroyCharts();
-    if (await loadOwnerData()) renderDashboard();
+    if ((await loadOwnerData()) && location.hash.startsWith("#/results")) renderDashboard();
   };
   const stamp = todayIso();
   document.getElementById("csv").onclick = () => downloadCsv(buildRows(schema, st.participants), `dnevnik-zdorovya-${stamp}.csv`);

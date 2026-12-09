@@ -27,7 +27,10 @@ jobs:
             URL=$(jq -r '.url // ""' deploy/supabase.json); KEY=$(jq -r '.publishable_key // ""' deploy/supabase.json)
           fi
           if [ -z "$URL" ]; then echo "Supabase ещё не подключён — копировать нечего."; exit 0; fi
-          test -n "$CODE" && test -n "$PASS" || { echo "Не заданы секреты OWNER_ACTIVATION_CODE и BACKUP_PASSPHRASE"; exit 1; }
+          if [ -z "$CODE" ] || [ -z "$PASS" ]; then
+            echo "::warning::Резервная копия не создана: добавьте секреты OWNER_ACTIVATION_CODE и BACKUP_PASSPHRASE (Settings → Secrets and variables → Actions)."
+            exit 0
+          fi
           rpc() { curl -sS --fail-with-body -X POST "${URL%/}/rest/v1/rpc/$1" -H "apikey: $KEY" -H "Content-Type: application/json" -d "$2"; }
           TOKEN=$(rpc hd_owner_activate "$(jq -n --arg c "$CODE" '{p_code:$c}')" | jq -r '.token // empty')
           test -n "$TOKEN" || { echo "Не удалось войти как владелец"; exit 1; }
