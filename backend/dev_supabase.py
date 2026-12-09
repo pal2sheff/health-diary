@@ -28,7 +28,8 @@ ARG_RE = re.compile(r"^p_[a-z_]+$")
 def call(dsn: str, fn: str, args: dict):
     if not all(ARG_RE.match(k) for k in args):
         raise ValueError("bad args")
-    params = [Jsonb(v) if isinstance(v, (dict, list)) else v for v in args.values()]
+    # объекты — jsonb, массивы — массивы PostgreSQL (как в PostgREST)
+    params = [Jsonb(v) if isinstance(v, dict) else v for v in args.values()]
     named = ", ".join(f"{k} => %s" for k in args)
     with psycopg.connect(dsn, autocommit=False) as con:
         con.execute("set local role anon")

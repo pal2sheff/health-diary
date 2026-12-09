@@ -237,6 +237,12 @@ const supa = {
     try { await rpc("hd_owner_logout", { p_token: ownerToken() }); } finally { safeDel(KEY_OWNER); }
   },
   ownerData: () => rpc("hd_owner_data", { p_token: ownerToken() || "" }),
+  // напоминания
+  pushAvailable: true,
+  pushKey: () => rpc("hd_push_key", {}),
+  pushSubscribe: (sub, hour, tz) => rpc("hd_push_subscribe", { p_client: clientId(), p_sub: sub, p_hour: hour, p_tz: tz }),
+  pushStatus: (endpoint) => rpc("hd_push_status", { p_client: clientId(), p_endpoint: endpoint }),
+  pushUnsubscribe: (endpoint) => rpc("hd_push_unsubscribe", { p_client: clientId(), p_endpoint: endpoint }),
 };
 
 export const api = DEMO ? local : CFG.mode === "supabase" ? supa : server;

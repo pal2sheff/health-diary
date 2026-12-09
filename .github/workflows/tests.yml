@@ -15,7 +15,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r requirements-dev.txt "psycopg[binary]"
+      - run: pip install -r requirements-dev.txt "psycopg[binary]" "cryptography>=42"
       - name: SQL собран из актуальной схемы анкет
         run: python -m backend.build_supabase_sql && git diff --exit-code supabase/setup.sql
       - run: python -m pytest -q backend/tests

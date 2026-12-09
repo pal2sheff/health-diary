@@ -1,0 +1,30 @@
+# Ежедневные напоминания участникам (Web Push). Запускается каждый час: каждому
+# подписанному участнику уходит не больше одного уведомления в день — в выбранный им час
+# (по его местному времени) и только если анкета за сегодня ещё не заполнена.
+# Нужен секрет OWNER_ACTIVATION_CODE (Settings → Secrets and variables → Actions → Secrets).
+name: Напоминания участникам
+on:
+  schedule:
+    - cron: "4 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: reminders
+  cancel-in-progress: false
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "cryptography>=42"
+      - name: Отправка напоминаний
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ vars.SUPABASE_KEY }}
+          OWNER_ACTIVATION_CODE: ${{ secrets.OWNER_ACTIVATION_CODE }}
+        run: python -m backend.send_reminders

@@ -1,6 +1,7 @@
 import { api, DEMO, clientId, storageAvailable, todayIso } from "./storage.js";
 import * as C from "./calc.js";
 import { buildRows, downloadCsv, downloadXlsx } from "./export.js";
+import { remindersHtml, mountReminders } from "./reminders.js";
 
 const $app = document.getElementById("app");
 const state = {
@@ -627,11 +628,13 @@ function renderMyHistory(sexArg) {
     ? `<div class="seg">${profiles.map((p) => `<a href="#/history/${p.sex}" class="${p.sex === sex ? "on" : ""}">${esc(state.schema.diaries[p.sex].title)}</a>`).join("")}</div>`
     : "";
   $app.innerHTML = `<div class="page"><h1>Моя история</h1>${seg}
-    ${historyHtml(sex, profile, entries, { readOnly: false, title: state.schema.diaries[sex].title })}
+    ${historyHtml(sex, profile, entries, { readOnly: false, title: state.schema.diaries[sex].title })
+      .replace("</section>", "</section>" + remindersHtml())}
     <div class="note">История привязана к этому браузеру. При очистке данных браузера или смене устройства доступ к ней может быть потерян.</div>
     <div class="actions"><button class="btn danger" id="del-all">Удалить историю этого дневника</button></div>
   </div>`;
   mountHistoryChart(sex, profile, entries);
+  mountReminders(profile, sex, toast);
 
   // Обработчик вешается на только что созданный блок страницы, поэтому не накапливается.
   $app.querySelector(".page").addEventListener("click", async (ev) => {

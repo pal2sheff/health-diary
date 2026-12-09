@@ -36,7 +36,7 @@ def db():
 def anon(db, sql, *params):
     with db.transaction():
         db.execute("set local role anon")
-        return db.execute(sql, [Jsonb(p) if isinstance(p, (dict, list)) else p for p in params]).fetchone()[0]
+        return db.execute(sql, [Jsonb(p) if isinstance(p, dict) else p for p in params]).fetchone()[0]
 
 
 def cid():
@@ -138,3 +138,69 @@ def test_owner_bruteforce_limit(db):
     r = anon(db, "select hd_owner_activate(%s)", "owner-code-for-tests")
     assert "Слишком много" in r["error"]
     db.execute("delete from hd_owner_attempts")
+
+
+def sub(n=1):
+    return {"endpoint": f"https://push.example.org/send/{n}-{uuid.uuid4()}",
+            "keys": {"p256dh": "B" + "a" * 86, "auth": "c" * 22}}
+
+
+def test_push_subscribe_and_due(db):
+    db.execute("select hd_set_vapid(%s, %s)", ("B" + "x" * 86, "y" * 43))
+    tok = anon(db, "select hd_owner_activate(%s)", "owner-code-for-tests")["token"]
+    hour = db.execute("select extract(hour from now() at time zone 'UTC')::int").fetchone()[0]
+    c = cid()
+    # подписка до первой анкеты не создаёт напоминаний
+    s1 = sub()
+    assert anon(db, "select hd_push_subscribe(%s, %s, %s, %s)", c, s1, hour, "UTC")["subscribed"] is True
+    assert anon(db, "select hd_push_status(%s, %s)", c, s1["endpoint"])["hour"] == hour
+    assert anon(db, "select hd_push_status(%s, %s)", cid(), s1["endpoint"])["subscribed"] is False
+    due = lambda: [i for i in anon(db, "select hd_owner_push_due(%s)", tok)["items"] if i["endpoint"] == s1["endpoint"]]
+    assert due() == []
+    # участник начал применение 3 дня назад, сегодня не заполнял → напоминание положено
+    p = payload()
+    p["profile"] = {**PROFILE, "start_date": db.execute("select (current_date - 3)::text").fetchone()[0]}
+    db.execute("update hd_push set hour = %s", (hour,))
+    st = save(db, c, p)
+    db.execute("update hd_entries set filled_at = current_date - 3 where id = %s", (st["entries"][0]["id"],))
+    items = due()
+    assert len(items) == 1 and items[0]["day"] == 3 and items[0]["sex"] == "female"
+    # после отправки повторно сегодня не напоминаем
+    anon(db, "select hd_owner_push_done(%s, %s, %s)", tok, [items[0]["id"]], [])
+    assert due() == []
+    # заполнил анкету сегодня → напоминание не нужно
+    db.execute("update hd_push set last_sent = null")
+    save(db, c, payload("d3"))
+    assert due() == []
+    # час ещё не наступил → не напоминаем
+    db.execute("delete from hd_entries where filled_at = current_date")
+    if hour < 23:
+        db.execute("update hd_push set hour = %s", (hour + 1,))
+        assert due() == []
+    # день 20 — не недельный срок → не напоминаем
+    db.execute("update hd_push set hour = 0")
+    db.execute("update hd_participants set start_date = current_date - 20 where client_hash = (select client_hash from hd_push limit 1)")
+    assert due() == []
+    db.execute("update hd_participants set start_date = current_date - 21 where client_hash = (select client_hash from hd_push limit 1)")
+    assert len(due()) == 1
+    # удаление всей истории удаляет и подписку
+    anon(db, "select hd_delete_all(%s, %s)", c, None)
+    assert db.execute("select count(*) from hd_push where endpoint = %s", (s1["endpoint"],)).fetchone()[0] == 0
+    anon(db, "select hd_owner_logout(%s)", tok)
+
+
+def test_push_validation_and_access(db):
+    with pytest.raises(psycopg.errors.RaiseException):
+        anon(db, "select hd_push_subscribe(%s, %s, %s, %s)", cid(), {"endpoint": "http://x", "keys": {}}, 20, "UTC")
+    with pytest.raises(psycopg.errors.RaiseException):
+        anon(db, "select hd_push_subscribe(%s, %s, %s, %s)", cid(), sub(), 25, "UTC")
+    c = cid()
+    anon(db, "select hd_push_subscribe(%s, %s, %s, %s)", c, sub(), 20, "Not/AZone")
+    assert db.execute("select tz from hd_push order by id desc limit 1").fetchone()[0] == "UTC"
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        anon(db, "select hd_owner_push_due(%s)", "guess")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        anon(db, "select count(*) from hd_push")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        anon(db, "select hd_set_vapid(%s, %s)", "B" + "x" * 86, "y" * 43)
+    assert anon(db, "select hd_push_key()") == "B" + "x" * 86

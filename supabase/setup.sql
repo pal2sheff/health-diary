@@ -51,6 +51,22 @@ create table if not exists hd_owner_tokens (
 );
 create table if not exists hd_owner_attempts (ts timestamptz not null default now());
 
+-- напоминания (Web Push): адрес подписки браузера, без имён, телефонов и почты
+alter table hd_config add column if not exists vapid_public text;
+alter table hd_config add column if not exists vapid_private text;
+create table if not exists hd_push (
+  id bigserial primary key,
+  client_hash text not null,
+  endpoint text not null unique,
+  p256dh text not null,
+  auth text not null,
+  hour int not null check (hour between 0 and 23),
+  tz text not null,
+  last_sent date,
+  created_at timestamptz not null default now()
+);
+create index if not exists hd_push_client on hd_push(client_hash);
+
 -- справочники из frontend/schema.json (пересоздаются при каждом запуске)
 drop table if exists hd_lists;
 drop table if exists hd_items;
@@ -156,7 +172,7 @@ insert into hd_items (id, sex, section, na, maxv) values
 do $$
 declare t text;
 begin
-  foreach t in array array['hd_config','hd_participants','hd_entries','hd_owner_tokens','hd_owner_attempts','hd_lists','hd_items'] loop
+  foreach t in array array['hd_config','hd_participants','hd_entries','hd_owner_tokens','hd_owner_attempts','hd_lists','hd_items','hd_push'] loop
     execute format('alter table %I enable row level security', t);
     execute format('revoke all on table %I from public', t);
     if exists (select 1 from pg_roles where rolname = 'anon') then
@@ -361,10 +377,62 @@ language plpgsql security definer set search_path = public, pg_temp as $$
 declare h text := hd__hash(p_client);
 begin
   delete from hd_participants where client_hash = h and (p_sex is null or sex = p_sex);
+  if not exists (select 1 from hd_participants where client_hash = h) then
+    delete from hd_push where client_hash = h;  -- история удалена — напоминания больше не нужны
+  end if;
   return hd__state(h);
 end $$;
 
+-- ------------------------------------------------------------ напоминания
+create or replace function hd_push_key() returns text
+language sql stable security definer set search_path = public, pg_temp as $$
+  select vapid_public from hd_config where id = 1 $$;
+
+create or replace function hd_push_subscribe(p_client text, p_sub jsonb, p_hour int, p_tz text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare h text := hd__hash(p_client); ep text := p_sub->>'endpoint';
+  k1 text := p_sub#>>'{keys,p256dh}'; k2 text := p_sub#>>'{keys,auth}'; tz text := coalesce(p_tz, 'UTC');
+begin
+  if ep is null or ep !~ '^https://' or length(ep) > 1000 then perform hd__err('Некорректная подписка на уведомления'); end if;
+  if coalesce(k1, '') !~ '^[A-Za-z0-9_-]{40,200}$' or coalesce(k2, '') !~ '^[A-Za-z0-9_-]{8,100}$' then
+    perform hd__err('Некорректная подписка на уведомления');
+  end if;
+  if p_hour is null or p_hour < 0 or p_hour > 23 then perform hd__err('Выберите время напоминания'); end if;
+  if length(tz) > 64 or not exists (select 1 from pg_timezone_names where name = tz) then tz := 'UTC'; end if;
+  if (select count(*) from hd_push where client_hash = h and endpoint <> ep) >= 5 then
+    perform hd__err('Слишком много устройств с напоминаниями');
+  end if;
+  insert into hd_push (client_hash, endpoint, p256dh, auth, hour, tz) values (h, ep, k1, k2, p_hour, tz)
+  on conflict (endpoint) do update set client_hash = excluded.client_hash, p256dh = excluded.p256dh,
+    auth = excluded.auth, hour = excluded.hour, tz = excluded.tz;
+  return jsonb_build_object('subscribed', true, 'hour', p_hour);
+end $$;
+
+create or replace function hd_push_status(p_client text, p_endpoint text) returns jsonb
+language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce((select jsonb_build_object('subscribed', true, 'hour', hour) from hd_push
+                   where client_hash = hd__hash(p_client) and endpoint = p_endpoint),
+                  jsonb_build_object('subscribed', false)) $$;
+
+create or replace function hd_push_unsubscribe(p_client text, p_endpoint text) returns jsonb
+language sql security definer set search_path = public, pg_temp as $$
+  delete from hd_push where client_hash = hd__hash(p_client) and endpoint = p_endpoint;
+  select jsonb_build_object('subscribed', false) $$;
+
 -- ------------------------------------------------------------ владелец
+-- Ключи VAPID для напоминаний задаются один раз (python -m backend.send_reminders --keys
+-- печатает готовый запрос). Закрытый ключ хранится только в базе.
+create or replace function hd_set_vapid(p_public text, p_private text) returns text
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if coalesce(p_public, '') !~ '^[A-Za-z0-9_-]{80,100}$' or coalesce(p_private, '') !~ '^[A-Za-z0-9_-]{40,50}$' then
+    perform hd__err('Некорректные ключи VAPID');
+  end if;
+  update hd_config set vapid_public = p_public, vapid_private = p_private where id = 1;
+  delete from hd_push;  -- старые подписки привязаны к прежнему ключу
+  return 'Ключи напоминаний сохранены.';
+end $$;
+
 -- Код активации задаётся только в SQL Editor (функция недоступна из браузера):
 --   select hd_set_owner_code('длинный-случайный-код');
 create or replace function hd_set_owner_code(p_code text) returns text
@@ -448,6 +516,42 @@ begin
     'entries', coalesce((select jsonb_agg(to_jsonb(e) order by e.id) from hd_entries e), '[]'::jsonb));
 end $$;
 
+-- Кому пора напомнить (вызывает ежечасный workflow GitHub Actions с токеном владельца).
+-- Анкеты: каждый день с 0-го по 14-й, затем раз в неделю до 12 недель. Напоминание
+-- отправляется один раз в день, не раньше выбранного часа по местному времени участника
+-- и только если анкета за сегодня ещё не заполнена.
+create or replace function hd_owner_push_due(p_token text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if not hd__owner_ok(p_token) then raise exception using message = 'Доступ запрещён', errcode = '42501'; end if;
+  return jsonb_build_object(
+    'vapid_public', (select vapid_public from hd_config where id = 1),
+    'vapid_private', (select vapid_private from hd_config where id = 1),
+    'items', coalesce((
+      select jsonb_agg(x) from (
+        select distinct on (s.id) jsonb_build_object('id', s.id, 'endpoint', s.endpoint, 'p256dh', s.p256dh,
+               'auth', s.auth, 'sex', p.sex, 'day', (now() at time zone s.tz)::date - p.start_date) as x
+        from hd_push s
+        join hd_participants p on p.client_hash = s.client_hash
+        cross join lateral (select (now() at time zone s.tz) as lt) t
+        where extract(hour from t.lt) >= s.hour
+          and (s.last_sent is null or s.last_sent < t.lt::date)
+          and ((t.lt::date - p.start_date) between 0 and 14
+               or ((t.lt::date - p.start_date) between 15 and 84 and (t.lt::date - p.start_date) % 7 = 0))
+          and not exists (select 1 from hd_entries e where e.participant_id = p.id and e.filled_at = t.lt::date)
+        order by s.id, p.sex
+      ) q), '[]'::jsonb));
+end $$;
+
+create or replace function hd_owner_push_done(p_token text, p_sent bigint[], p_gone bigint[]) returns boolean
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if not hd__owner_ok(p_token) then raise exception using message = 'Доступ запрещён', errcode = '42501'; end if;
+  update hd_push set last_sent = (now() at time zone tz)::date where id = any(coalesce(p_sent, '{}'));
+  delete from hd_push where id = any(coalesce(p_gone, '{}'));
+  return true;
+end $$;
+
 -- права: браузер (роль anon) может вызывать только публичные функции
 do $$
 declare f text;
@@ -465,7 +569,9 @@ begin
   if exists (select 1 from pg_roles where rolname = 'anon') then
     grant execute on function hd_me(text), hd_save(text, jsonb, bigint), hd_delete_entry(text, bigint),
       hd_delete_all(text, text), hd_owner_activate(text), hd_owner_check(text), hd_owner_logout(text),
-      hd_owner_data(text), hd_owner_backup(text) to anon;
+      hd_owner_data(text), hd_owner_backup(text), hd_push_key(), hd_push_subscribe(text, jsonb, int, text),
+      hd_push_status(text, text), hd_push_unsubscribe(text, text), hd_owner_push_due(text),
+      hd_owner_push_done(text, bigint[], bigint[]) to anon;
   end if;
 end $$;
 
