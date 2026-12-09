@@ -1,0 +1,149 @@
+{
+  "version": 1,
+  "ageGroups": [
+    {"id": "18-24", "label": "18–24 года"},
+    {"id": "25-29", "label": "25–29 лет"},
+    {"id": "30-34", "label": "30–34 года"},
+    {"id": "35-39", "label": "35–39 лет"},
+    {"id": "40-44", "label": "40–44 года"},
+    {"id": "45-49", "label": "45–49 лет"},
+    {"id": "50-54", "label": "50–54 года"},
+    {"id": "55-59", "label": "55–59 лет"},
+    {"id": "60-64", "label": "60–64 года"},
+    {"id": "65-69", "label": "65–69 лет"},
+    {"id": "70+", "label": "70 лет и старше"}
+  ],
+  "periods": [
+    {"id": "baseline", "label": "До начала применения", "short": "Исходно", "week": 0},
+    {"id": "w1", "label": "1 неделя", "short": "1 нед.", "week": 1},
+    {"id": "w2", "label": "2 недели", "short": "2 нед.", "week": 2},
+    {"id": "w3", "label": "3 недели", "short": "3 нед.", "week": 3},
+    {"id": "w4", "label": "4 недели", "short": "4 нед.", "week": 4},
+    {"id": "w8", "label": "8 недель", "short": "8 нед.", "week": 8},
+    {"id": "w12", "label": "12 недель", "short": "12 нед.", "week": 12},
+    {"id": "extra", "label": "Внеочередное заполнение", "short": "Внеочер.", "week": null}
+  ],
+  "menstrualStatus": [
+    {"id": "regular", "label": "Регулярный цикл"},
+    {"id": "irregular", "label": "Нерегулярный цикл"},
+    {"id": "menopause", "label": "Менопауза"},
+    {"id": "unknown", "label": "Не знаю"}
+  ],
+  "overall": [
+    {"id": "significant", "label": "Значительное улучшение", "group": "better"},
+    {"id": "moderate", "label": "Умеренное улучшение", "group": "better"},
+    {"id": "slight", "label": "Незначительное улучшение", "group": "better"},
+    {"id": "none", "label": "Без изменений", "group": "same"},
+    {"id": "worse", "label": "Ухудшение", "group": "worse"}
+  ],
+  "diaries": {
+    "female": {
+      "title": "Женское здоровье",
+      "subtitle": "Вагинальные суппозитории",
+      "sections": [
+        {
+          "id": "symptoms",
+          "title": "Оценка симптомов",
+          "hint": "0 — симптома нет, 10 — максимальная выраженность",
+          "better": "lower",
+          "items": [
+            {"id": "f_dryness", "label": "Сухость влагалища", "type": "scale"},
+            {"id": "f_burning", "label": "Жжение", "type": "scale"},
+            {"id": "f_itching", "label": "Зуд", "type": "scale"},
+            {"id": "f_discomfort", "label": "Дискомфорт в интимной зоне", "type": "scale"},
+            {"id": "f_dyspareunia", "label": "Болезненность при половом акте", "type": "scale"},
+            {"id": "f_dysuria", "label": "Дискомфорт при мочеиспускании", "type": "scale"},
+            {"id": "f_urgency", "label": "Частые позывы к мочеиспусканию", "type": "scale"}
+          ]
+        },
+        {
+          "id": "sexual",
+          "title": "Сексуальная функция",
+          "hint": "0 — отсутствие, 10 — максимальная выраженность или наилучший результат",
+          "better": "higher",
+          "na": "Не применимо / не было половой активности",
+          "items": [
+            {"id": "f_libido", "label": "Половое влечение", "type": "scale"},
+            {"id": "f_arousal", "label": "Сексуальное возбуждение", "type": "scale"},
+            {"id": "f_lubrication", "label": "Естественное увлажнение", "type": "scale"},
+            {"id": "f_sensitivity", "label": "Чувствительность интимной зоны", "type": "scale"},
+            {"id": "f_orgasm", "label": "Интенсивность оргазма", "type": "scale"},
+            {"id": "f_satisfaction", "label": "Удовлетворённость половой жизнью", "type": "scale"}
+          ]
+        }
+      ],
+      "tolerability": {
+        "bloodPressure": false,
+        "reactions": [
+          {"id": "irritation", "label": "Раздражение после введения"},
+          {"id": "discharge", "label": "Необычные выделения"},
+          {"id": "spotting", "label": "Кровянистые выделения вне ожидаемой менструации"},
+          {"id": "abdominal_pain", "label": "Боли внизу живота"},
+          {"id": "breast", "label": "Нагрубание молочных желёз"}
+        ]
+      }
+    },
+    "male": {
+      "title": "Мужское здоровье",
+      "subtitle": "Ректальные суппозитории",
+      "sections": [
+        {
+          "id": "urinary",
+          "title": "Мочеиспускание и состояние предстательной железы",
+          "hint": "0 — симптома нет, 10 — максимальная выраженность",
+          "better": "lower",
+          "items": [
+            {"id": "m_frequency", "label": "Частые позывы к мочеиспусканию", "type": "scale"},
+            {"id": "m_urgency", "label": "Внезапные сильные позывы", "type": "scale"},
+            {"id": "m_hesitancy", "label": "Затруднённое мочеиспускание", "type": "scale"},
+            {"id": "m_weak_stream", "label": "Слабая струя мочи", "type": "scale"},
+            {"id": "m_incomplete", "label": "Ощущение неполного опорожнения мочевого пузыря", "type": "scale"},
+            {"id": "m_perineal", "label": "Дискомфорт в промежности", "type": "scale"},
+            {"id": "m_ejac_pain", "label": "Болезненность при эякуляции", "type": "scale"},
+            {"id": "m_nocturia", "label": "Количество ночных мочеиспусканий", "type": "count", "max": 20, "unit": "раз за ночь"}
+          ]
+        },
+        {
+          "id": "hemorrhoids",
+          "title": "Симптомы геморроя",
+          "hint": "0 — симптома нет, 10 — максимальная выраженность",
+          "better": "lower",
+          "items": [
+            {"id": "m_anal_pain", "label": "Боль в области заднего прохода", "type": "scale"},
+            {"id": "m_anal_itching", "label": "Зуд", "type": "scale"},
+            {"id": "m_anal_burning", "label": "Жжение", "type": "scale"},
+            {"id": "m_swelling", "label": "Отёчность геморроидальных узлов", "type": "scale"},
+            {"id": "m_defecation", "label": "Дискомфорт при дефекации", "type": "scale"},
+            {"id": "m_bleeding", "label": "Количество эпизодов кровотечения за неделю", "type": "count", "max": 50, "unit": "за неделю"}
+          ]
+        },
+        {
+          "id": "sexual",
+          "title": "Сексуальная функция",
+          "hint": "0 — отсутствие, 10 — максимальная выраженность или наилучший результат",
+          "better": "higher",
+          "na": "Не применимо / не было половой активности",
+          "items": [
+            {"id": "m_libido", "label": "Половое влечение", "type": "scale"},
+            {"id": "m_morning", "label": "Качество утренней эрекции", "type": "scale"},
+            {"id": "m_rigidity", "label": "Твёрдость эрекции", "type": "scale"},
+            {"id": "m_maintenance", "label": "Способность поддерживать эрекцию", "type": "scale"},
+            {"id": "m_orgasm", "label": "Интенсивность оргазма", "type": "scale"},
+            {"id": "m_satisfaction", "label": "Удовлетворённость половой жизнью", "type": "scale"}
+          ]
+        }
+      ],
+      "tolerability": {
+        "bloodPressure": true,
+        "reactions": [
+          {"id": "headache", "label": "Головная боль"},
+          {"id": "dizziness", "label": "Головокружение"},
+          {"id": "flushing", "label": "Покраснение лица"},
+          {"id": "nasal", "label": "Заложенность носа"},
+          {"id": "myalgia", "label": "Боли в мышцах и пояснице"},
+          {"id": "irritation", "label": "Раздражение после введения"}
+        ]
+      }
+    }
+  }
+}

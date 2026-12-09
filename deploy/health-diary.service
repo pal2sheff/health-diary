@@ -1,0 +1,15 @@
+[Unit]
+Description=Дневник здоровья (FastAPI)
+After=network.target
+
+[Service]
+User=healthdiary
+WorkingDirectory=/opt/health-diary
+EnvironmentFile=/etc/health-diary.env
+# Один процесс: SQLite и встроенное резервное копирование рассчитаны на один worker.
+ExecStart=/opt/health-diary/.venv/bin/uvicorn backend.app:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

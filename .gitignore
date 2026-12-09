@@ -1,0 +1,8 @@
+# данные и резервные копии никогда не попадают в репозиторий
+data/
+*.sqlite3
+*.sqlite3-*
+.env
+__pycache__/
+.pytest_cache/
+.venv/

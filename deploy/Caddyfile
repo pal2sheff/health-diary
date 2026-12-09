@@ -1,0 +1,11 @@
+# Caddy автоматически получает и продлевает HTTPS-сертификат Let's Encrypt.
+# Замените diary.example.ru на свой домен (DNS-запись A должна указывать на сервер).
+diary.example.ru {
+	encode gzip
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy 127.0.0.1:8000
+	log {
+		# журнал без IP-адресов и заголовков посетителей
+		output discard
+	}
+}

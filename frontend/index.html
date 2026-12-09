@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'self'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#f6f7f9">
+  <title>Дневник здоровья</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2338414d'/%3E%3Cpath d='M16 8v16M8 16h16' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/config.js"></script>
+  <script src="js/vendor/chart.umd.min.js" defer></script>
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-in">
+      <a class="brand" href="#/">Дневник здоровья</a>
+      <nav class="tabs" id="tabs" aria-label="Разделы">
+        <a href="#/" data-tab="fill">Заполнить дневник</a>
+        <a href="#/history" data-tab="history">Моя история</a>
+        <a href="#/results" data-tab="results" hidden>Все результаты</a>
+      </nav>
+    </div>
+  </header>
+  <div id="demo-banner" class="demo-banner" hidden>
+    Демонстрационная версия: данные хранятся только в этом браузере, общие результаты вымышлены.
+  </div>
+  <main class="wrap" id="app" tabindex="-1">
+    <p class="muted center">Загрузка…</p>
+  </main>
+  <footer class="wrap footer">
+    <p>Дневник не заменяет консультацию врача. Не вводите имя, телефон, адрес и другие персональные данные.</p>
+  </footer>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
