@@ -67,6 +67,15 @@ create table if not exists hd_push (
 );
 create index if not exists hd_push_client on hd_push(client_hash);
 
+-- одноразовые ссылки восстановления истории, которые выдаёт владелец
+create table if not exists hd_restore (
+  token_hash text primary key,
+  participant_id bigint not null references hd_participants(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  used_at timestamptz
+);
+
 -- справочники из frontend/schema.json (пересоздаются при каждом запуске)
 drop table if exists hd_lists;
 drop table if exists hd_items;
@@ -172,7 +181,7 @@ insert into hd_items (id, sex, section, na, maxv) values
 do $$
 declare t text;
 begin
-  foreach t in array array['hd_config','hd_participants','hd_entries','hd_owner_tokens','hd_owner_attempts','hd_lists','hd_items','hd_push'] loop
+  foreach t in array array['hd_config','hd_participants','hd_entries','hd_owner_tokens','hd_owner_attempts','hd_lists','hd_items','hd_push','hd_restore'] loop
     execute format('alter table %I enable row level security', t);
     execute format('revoke all on table %I from public', t);
     if exists (select 1 from pg_roles where rolname = 'anon') then
@@ -383,6 +392,68 @@ begin
   return hd__state(h);
 end $$;
 
+-- ------------------------------------------------------------ восстановление истории
+-- Объединяет две записи одного человека: анкеты переносятся в более раннюю запись
+-- (её номер и дата начала сохраняются), доступ получает устройство p_hash.
+create or replace function hd__merge(p_keep bigint, p_drop bigint, p_hash text) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if p_keep = p_drop then
+    update hd_participants set client_hash = p_hash, updated_at = now() where id = p_keep;
+    return;
+  end if;
+  update hd_entries set participant_id = p_keep where participant_id = p_drop;
+  delete from hd_participants where id = p_drop;
+  -- у устройства могла остаться запись того же дневника — освобождаем место
+  if exists (select 1 from hd_participants where client_hash = p_hash and id <> p_keep
+             and sex = (select sex from hd_participants where id = p_keep)) then
+    perform hd__err('Не удалось объединить записи');
+  end if;
+  update hd_participants set client_hash = p_hash, updated_at = now() where id = p_keep;
+end $$;
+
+-- Переход на новый формат кода браузера (старые длинные идентификаторы → код восстановления).
+create or replace function hd_rekey(p_old text, p_new text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare h_old text := hd__hash(p_old); h_new text := hd__hash(p_new);
+begin
+  if p_new !~ '^[2-9A-HJ-NP-Z]{4}(-[2-9A-HJ-NP-Z]{4}){3}$' then perform hd__err('Некорректный код'); end if;
+  if exists (select 1 from hd_participants where client_hash = h_new) then perform hd__err('Код уже используется'); end if;
+  update hd_participants set client_hash = h_new where client_hash = h_old;
+  update hd_push set client_hash = h_new where client_hash = h_old;
+  return hd__state(h_new);
+end $$;
+
+-- Что восстановит ссылка владельца (для экрана подтверждения).
+create or replace function hd_restore_info(p_token text) returns jsonb
+language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce((
+    select jsonb_build_object('valid', true, 'participant', p.id, 'sex', p.sex,
+                              'entries', (select count(*) from hd_entries e where e.participant_id = p.id))
+    from hd_restore r join hd_participants p on p.id = r.participant_id
+    where r.token_hash = hd__sha(coalesce(p_token, '')) and r.used_at is null and r.expires_at > now()),
+    jsonb_build_object('valid', false)) $$;
+
+-- Участник открыл ссылку владельца: история переходит на его текущее устройство.
+-- Если на устройстве уже начат новый дневник того же типа, записи объединяются.
+create or replace function hd_restore_claim(p_client text, p_token text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare h text := hd__hash(p_client); pid bigint; v_sex text; other bigint;
+begin
+  select r.participant_id, p.sex into pid, v_sex from hd_restore r join hd_participants p on p.id = r.participant_id
+    where r.token_hash = hd__sha(coalesce(p_token, '')) and r.used_at is null and r.expires_at > now()
+    for update of r;
+  if not found then perform hd__err('Ссылка восстановления недействительна или уже использована'); end if;
+  select id into other from hd_participants where client_hash = h and sex = v_sex and id <> pid;
+  if other is null then
+    perform hd__merge(pid, pid, h);
+  else
+    perform hd__merge(least(pid, other), greatest(pid, other), h);
+  end if;
+  update hd_restore set used_at = now() where token_hash = hd__sha(p_token);
+  return hd__state(h) || jsonb_build_object('restored_sex', v_sex);
+end $$;
+
 -- ------------------------------------------------------------ напоминания
 create or replace function hd_push_key() returns text
 language sql stable security definer set search_path = public, pg_temp as $$
@@ -552,6 +623,40 @@ begin
   return true;
 end $$;
 
+-- Владелец: одноразовая ссылка восстановления для участника (действует 14 дней).
+create or replace function hd_owner_restore_link(p_token text, p_participant bigint) returns text
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare tok text;
+begin
+  if not hd__owner_ok(p_token) then raise exception using message = 'Доступ запрещён', errcode = '42501'; end if;
+  if not exists (select 1 from hd_participants where id = p_participant) then perform hd__err('Участник не найден'); end if;
+  delete from hd_restore where participant_id = p_participant and used_at is null;
+  tok := encode(sha256(convert_to(gen_random_uuid()::text || gen_random_uuid()::text, 'UTF8')), 'hex');
+  insert into hd_restore (token_hash, participant_id, expires_at) values (hd__sha(tok), p_participant, now() + interval '14 days');
+  return tok;
+end $$;
+
+-- Владелец: объединить две записи одного человека (например, после очистки браузера).
+create or replace function hd_owner_merge(p_token text, p_a bigint, p_b bigint) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare keep bigint := least(p_a, p_b); drop_id bigint := greatest(p_a, p_b); active text;
+begin
+  if not hd__owner_ok(p_token) then raise exception using message = 'Доступ запрещён', errcode = '42501'; end if;
+  if p_a = p_b or (select count(*) from hd_participants where id in (p_a, p_b)) <> 2 then
+    perform hd__err('Выберите двух разных участников');
+  end if;
+  if (select count(distinct sex) from hd_participants where id in (p_a, p_b)) <> 1 then
+    perform hd__err('Объединять можно только дневники одного типа');
+  end if;
+  -- доступ остаётся у устройства, с которого заполняли последним
+  select p.client_hash into active from hd_participants p
+    left join hd_entries e on e.participant_id = p.id
+    where p.id in (p_a, p_b) group by p.id, p.client_hash
+    order by max(e.created_at) desc nulls last, max(e.id) desc nulls last limit 1;
+  perform hd__merge(keep, drop_id, active);
+  return jsonb_build_object('kept', keep);
+end $$;
+
 -- права: браузер (роль anon) может вызывать только публичные функции
 do $$
 declare f text;
@@ -571,7 +676,8 @@ begin
       hd_delete_all(text, text), hd_owner_activate(text), hd_owner_check(text), hd_owner_logout(text),
       hd_owner_data(text), hd_owner_backup(text), hd_push_key(), hd_push_subscribe(text, jsonb, int, text),
       hd_push_status(text, text), hd_push_unsubscribe(text, text), hd_owner_push_due(text),
-      hd_owner_push_done(text, bigint[], bigint[]) to anon;
+      hd_owner_push_done(text, bigint[], bigint[]), hd_rekey(text, text), hd_restore_info(text),
+      hd_restore_claim(text, text), hd_owner_restore_link(text, bigint), hd_owner_merge(text, bigint, bigint) to anon;
   end if;
 end $$;
 

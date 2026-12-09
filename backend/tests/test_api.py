@@ -153,3 +153,30 @@ def test_seed_generator():
     d = generate(n_female=5, n_male=5)
     assert len(d["participants"]) == 10
     assert all(e["period"] for e in d["entries"])
+
+
+def test_restore_and_merge(client):
+    tok = client.post("/api/owner/activate", json={"code": "test-owner-code"}).json()["token"]
+    oh = {"X-Owner-Token": tok}
+    old, new = hdr(), {"X-Client-Id": "K7QM-2XPD-9HRT-4WCA"}
+    pid_old = client.post("/api/entries", json=female_payload(), headers=old).json()["profiles"][0]["id"]
+    pid_new = client.post("/api/entries", json=female_payload("d5"), headers=new).json()["profiles"][0]["id"]
+    link = client.post("/api/owner/restore-link", json={"participant_id": pid_old}, headers=oh).json()["token"]
+    assert client.post("/api/owner/restore-link", json={"participant_id": pid_old}).status_code == 403
+    assert client.get(f"/api/restore/{link}").json()["entries"] == 1
+    st = client.post(f"/api/restore/{link}", headers=new).json()
+    assert [p["id"] for p in st["profiles"]] == [pid_old] and len(st["entries"]) == 2
+    assert client.get("/api/me", headers=old).json()["entries"] == []
+    assert client.post(f"/api/restore/{link}", headers=new).status_code == 400
+    # rekey
+    legacy = hdr()
+    client.post("/api/entries", json=female_payload(), headers=legacy)
+    st = client.post("/api/rekey", json={"new": "ABCD-EFGH-JKLM-NPQR"}, headers=legacy).json()
+    assert len(st["entries"]) == 1
+    # merge
+    a, b = hdr(), hdr()
+    pa = client.post("/api/entries", json=female_payload(), headers=a).json()["profiles"][0]["id"]
+    pb = client.post("/api/entries", json=female_payload("d2"), headers=b).json()["profiles"][0]["id"]
+    assert client.post("/api/owner/merge", json={"a": pa, "b": pb}, headers=oh).json() == {"kept": pa}
+    assert len(client.get("/api/me", headers=b).json()["entries"]) == 2
+    assert pid_new != pid_old

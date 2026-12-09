@@ -47,6 +47,7 @@ OVERALL = {o["id"] for o in SCHEMA["overall"]}
 SEXES = set(SCHEMA["diaries"].keys())
 
 CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9-]{16,64}$")
+CODE_RE = re.compile(r"^[2-9A-HJ-NP-Z]{4}(-[2-9A-HJ-NP-Z]{4}){3}$")  # код восстановления
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 MAX_TEXT = 1000
 
@@ -100,6 +101,12 @@ def init_db() -> None:
             -- сроки первой версии: 1 и 2 недели стали 7-м и 14-м днём
             UPDATE entries SET period = 'd7' WHERE period = 'w1';
             UPDATE entries SET period = 'd14' WHERE period = 'w2';
+            CREATE TABLE IF NOT EXISTS restore_tokens (
+                token_hash TEXT PRIMARY KEY,
+                participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
+                expires_at TEXT NOT NULL,
+                used_at TEXT
+            );
             CREATE TABLE IF NOT EXISTS owner_tokens (
                 token_hash TEXT PRIMARY KEY,
                 created_at TEXT NOT NULL,
@@ -447,6 +454,68 @@ def delete_me(sex: str | None = None, x_client_id: str | None = Header(default=N
         return my_state(con, chash)
 
 
+# ------------------------------------------------------ восстановление истории
+def merge(con: sqlite3.Connection, keep: int, drop: int, chash: str) -> None:
+    """Объединяет записи одного человека в более раннюю; доступ получает устройство chash."""
+    if keep != drop:
+        con.execute("UPDATE entries SET participant_id = ? WHERE participant_id = ?", (keep, drop))
+        con.execute("DELETE FROM participants WHERE id = ?", (drop,))
+    con.execute("UPDATE participants SET client_hash = ?, updated_at = ? WHERE id = ?", (chash, now_iso(), keep))
+
+
+@app.post("/api/rekey")
+def rekey(payload: dict = Body(...), x_client_id: str | None = Header(default=None)):
+    old = client_hash(x_client_id)
+    new_id = payload.get("new") if isinstance(payload, dict) else None
+    if not isinstance(new_id, str) or not CODE_RE.match(new_id):
+        bad("Некорректный код")
+    new = client_hash(new_id)
+    with db() as con:
+        if con.execute("SELECT 1 FROM participants WHERE client_hash = ?", (new,)).fetchone():
+            bad("Код уже используется")
+        con.execute("UPDATE participants SET client_hash = ? WHERE client_hash = ?", (new, old))
+        return my_state(con, new)
+
+
+def _restore_row(con: sqlite3.Connection, token: str):
+    return con.execute(
+        "SELECT r.participant_id, p.sex FROM restore_tokens r JOIN participants p ON p.id = r.participant_id"
+        " WHERE r.token_hash = ? AND r.used_at IS NULL AND r.expires_at > ?",
+        (token_hash(token), now_iso()),
+    ).fetchone()
+
+
+@app.get("/api/restore/{token}")
+def restore_info(token: str):
+    with db() as con:
+        row = _restore_row(con, token)
+        if not row:
+            return {"valid": False}
+        n = con.execute("SELECT COUNT(*) FROM entries WHERE participant_id = ?", (row["participant_id"],)).fetchone()[0]
+        return {"valid": True, "participant": row["participant_id"], "sex": row["sex"], "entries": n}
+
+
+@app.post("/api/restore/{token}")
+def restore_claim(token: str, x_client_id: str | None = Header(default=None)):
+    chash = client_hash(x_client_id)
+    with db() as con:
+        row = _restore_row(con, token)
+        if not row:
+            bad("Ссылка восстановления недействительна или уже использована")
+        pid, sex = row["participant_id"], row["sex"]
+        other = con.execute(
+            "SELECT id FROM participants WHERE client_hash = ? AND sex = ? AND id <> ?", (chash, sex, pid)
+        ).fetchone()
+        if other:
+            merge(con, min(pid, other["id"]), max(pid, other["id"]), chash)
+        else:
+            merge(con, pid, pid, chash)
+        con.execute("UPDATE restore_tokens SET used_at = ? WHERE token_hash = ?", (now_iso(), token_hash(token)))
+        state = my_state(con, chash)
+        state["restored_sex"] = sex
+        return state
+
+
 # --------------------------------------------------------------- владелец
 _failed: dict[str, deque] = defaultdict(deque)
 _failed_lock = threading.Lock()
@@ -511,6 +580,39 @@ def owner_data(x_owner_token: str | None = Header(default=None)):
         participants = [profile_out(p) for p in con.execute("SELECT * FROM participants ORDER BY id")]
         entries = [entry_out(e) for e in con.execute("SELECT * FROM entries ORDER BY participant_id, filled_at, id")]
     return {"participants": participants, "entries": entries}
+
+
+@app.post("/api/owner/restore-link")
+def owner_restore_link(payload: dict = Body(...), x_owner_token: str | None = Header(default=None)):
+    require_owner(x_owner_token)
+    pid = payload.get("participant_id") if isinstance(payload, dict) else None
+    with db() as con:
+        if not isinstance(pid, int) or not con.execute("SELECT 1 FROM participants WHERE id = ?", (pid,)).fetchone():
+            bad("Участник не найден")
+        con.execute("DELETE FROM restore_tokens WHERE participant_id = ? AND used_at IS NULL", (pid,))
+        tok = secrets.token_hex(32)
+        expires = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=14)).replace(microsecond=0).isoformat()
+        con.execute("INSERT INTO restore_tokens (token_hash, participant_id, expires_at) VALUES (?, ?, ?)",
+                    (token_hash(tok), pid, expires))
+    return {"token": tok}
+
+
+@app.post("/api/owner/merge")
+def owner_merge(payload: dict = Body(...), x_owner_token: str | None = Header(default=None)):
+    require_owner(x_owner_token)
+    a, b = (payload.get("a"), payload.get("b")) if isinstance(payload, dict) else (None, None)
+    with db() as con:
+        rows = con.execute("SELECT id, sex, client_hash FROM participants WHERE id IN (?, ?)", (a, b)).fetchall()
+        if a == b or len(rows) != 2:
+            bad("Выберите двух разных участников")
+        if rows[0]["sex"] != rows[1]["sex"]:
+            bad("Объединять можно только дневники одного типа")
+        active = con.execute(
+            "SELECT p.client_hash FROM participants p LEFT JOIN entries e ON e.participant_id = p.id"
+            " WHERE p.id IN (?, ?) GROUP BY p.id ORDER BY MAX(e.created_at) DESC, MAX(e.id) DESC LIMIT 1", (a, b)
+        ).fetchone()["client_hash"]
+        merge(con, min(a, b), max(a, b), active)
+    return {"kept": min(a, b)}
 
 
 @app.exception_handler(HTTPException)

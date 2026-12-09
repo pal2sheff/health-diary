@@ -204,3 +204,60 @@ def test_push_validation_and_access(db):
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         anon(db, "select hd_set_vapid(%s, %s)", "B" + "x" * 86, "y" * 43)
     assert anon(db, "select hd_push_key()") == "B" + "x" * 86
+
+
+def code():
+    import secrets
+    a = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+    return "-".join("".join(secrets.choice(a) for _ in range(4)) for _ in range(4))
+
+
+def test_rekey_legacy_id(db):
+    old, new = cid(), code()
+    save(db, old, payload())
+    st = anon(db, "select hd_rekey(%s, %s)", old, new)
+    assert len(st["entries"]) == 1
+    assert anon(db, "select hd_me(%s)", old)["entries"] == []
+    assert len(anon(db, "select hd_me(%s)", new)["entries"]) == 1
+    with pytest.raises(psycopg.errors.RaiseException):
+        anon(db, "select hd_rekey(%s, %s)", cid(), "bad-code")
+
+
+def test_owner_restore_link_and_merge(db):
+    tok = anon(db, "select hd_owner_activate(%s)", "owner-code-for-tests")["token"]
+    old_dev, new_dev = code(), code()
+    st = save(db, old_dev, payload())                      # исходная анкета на старом телефоне
+    pid_old = st["profiles"][0]["id"]
+    save(db, old_dev, payload("d1"))
+    st_new = save(db, new_dev, payload("d5"))              # после очистки браузера начал заново
+    pid_new = st_new["profiles"][0]["id"]
+    assert pid_new != pid_old
+    # ссылка восстановления
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        anon(db, "select hd_owner_restore_link(%s, %s)", "guess", pid_old)
+    link = anon(db, "select hd_owner_restore_link(%s, %s)", tok, pid_old)
+    info = anon(db, "select hd_restore_info(%s)", link)
+    assert info == {"valid": True, "participant": pid_old, "sex": "female", "entries": 2}
+    st = anon(db, "select hd_restore_claim(%s, %s)", new_dev, link)
+    assert st["restored_sex"] == "female"
+    assert [p["id"] for p in st["profiles"]] == [pid_old]   # номер сохранён — более ранний
+    assert sorted(e["period"] for e in st["entries"]) == ["baseline", "d1", "d5"]
+    assert anon(db, "select hd_me(%s)", old_dev)["entries"] == []   # старое устройство больше не имеет доступа
+    assert anon(db, "select hd_restore_info(%s)", link)["valid"] is False
+    with pytest.raises(psycopg.errors.RaiseException):
+        anon(db, "select hd_restore_claim(%s, %s)", code(), link)  # одноразовая
+
+    # объединение владельцем
+    a, b = code(), code()
+    pa = save(db, a, payload())["profiles"][0]["id"]
+    save(db, b, payload("d3"))
+    pb = anon(db, "select hd_me(%s)", b)["profiles"][0]["id"]
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        anon(db, "select hd_owner_merge(%s, %s, %s)", "guess", pa, pb)
+    assert anon(db, "select hd_owner_merge(%s, %s, %s)", tok, pa, pb) == {"kept": pa}
+    st = anon(db, "select hd_me(%s)", b)                        # доступ у устройства, заполнявшего последним
+    assert [p["id"] for p in st["profiles"]] == [pa] and len(st["entries"]) == 2
+    m = save(db, code(), {**payload(), "sex": "male", "data": {"values": {}}})["profiles"][0]["id"]
+    with pytest.raises(psycopg.errors.RaiseException):
+        anon(db, "select hd_owner_merge(%s, %s, %s)", tok, pa, m)  # разные дневники
+    anon(db, "select hd_owner_logout(%s)", tok)

@@ -17,22 +17,40 @@ function safeDel(key) {
   try { localStorage.removeItem(key); } catch { /* ignore */ }
 }
 
-function randomId() {
-  if (crypto.randomUUID) return crypto.randomUUID();
+// Технический идентификатор браузера — он же код восстановления истории.
+// Создаётся автоматически при первом посещении: 16 случайных символов (80 бит),
+// без букв, которые легко спутать (0/O, 1/I).
+const CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+export function newCode() {
   const b = crypto.getRandomValues(new Uint8Array(16));
-  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  const c = Array.from(b, (x) => CODE_ALPHABET[x % 32]).join("");
+  return c.match(/.{4}/g).join("-");
+}
+export const isCode = (s) => /^[2-9A-HJ-NP-Z]{4}(-[2-9A-HJ-NP-Z]{4}){3}$/.test(s || "");
+export function normalizeCode(s) {
+  const c = String(s || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
+  return c.length === 16 ? c.match(/.{4}/g).join("-") : "";
 }
 
-// Технический идентификатор браузера: создаётся автоматически при первом посещении,
-// пользователю не показывается и нужен только для восстановления его истории.
 let memoryClientId = null;
 export function clientId() {
-  let id = safeGet(KEY_CLIENT);
+  let id = safeGet(KEY_CLIENT) || memoryClientId;
   if (!id) {
-    id = memoryClientId || randomId();
+    id = newCode();
     if (!safeSet(KEY_CLIENT, id)) memoryClientId = id;
   }
   return id;
+}
+export function setClientId(id) {
+  memoryClientId = id;
+  safeSet(KEY_CLIENT, id);
+}
+
+// Просим браузер не удалять данные сайта автоматически (при нехватке места и т. п.).
+export function requestPersistentStorage() {
+  try {
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  } catch { /* не поддерживается */ }
 }
 export const storageAvailable = () => safeSet("hd.test", "1");
 
@@ -185,6 +203,13 @@ const server = {
     try { await request("POST", "/api/owner/logout", undefined, ownerHeaders()); } finally { safeDel(KEY_OWNER); }
   },
   ownerData: () => request("GET", "/api/owner/data", undefined, ownerHeaders()),
+  recoveryAvailable: true,
+  meFor: (code) => request("GET", "/api/me", undefined, { "X-Client-Id": code }),
+  rekey: (newId) => request("POST", "/api/rekey", { new: newId }),
+  restoreInfo: (token) => request("GET", `/api/restore/${encodeURIComponent(token)}`),
+  restoreClaim: (token) => request("POST", `/api/restore/${encodeURIComponent(token)}`),
+  ownerRestoreLink: async (pid) => (await request("POST", "/api/owner/restore-link", { participant_id: pid }, ownerHeaders())).token,
+  ownerMerge: (a, b) => request("POST", "/api/owner/merge", { a, b }, ownerHeaders()),
 };
 
 // ------------------------------------------------------------------ Supabase
@@ -243,6 +268,14 @@ const supa = {
   pushSubscribe: (sub, hour, tz) => rpc("hd_push_subscribe", { p_client: clientId(), p_sub: sub, p_hour: hour, p_tz: tz }),
   pushStatus: (endpoint) => rpc("hd_push_status", { p_client: clientId(), p_endpoint: endpoint }),
   pushUnsubscribe: (endpoint) => rpc("hd_push_unsubscribe", { p_client: clientId(), p_endpoint: endpoint }),
+  // восстановление истории
+  recoveryAvailable: true,
+  meFor: (code) => rpc("hd_me", { p_client: code }),
+  rekey: (newId) => rpc("hd_rekey", { p_old: clientId(), p_new: newId }),
+  restoreInfo: (token) => rpc("hd_restore_info", { p_token: token }),
+  restoreClaim: (token) => rpc("hd_restore_claim", { p_client: clientId(), p_token: token }),
+  ownerRestoreLink: (pid) => rpc("hd_owner_restore_link", { p_token: ownerToken() || "", p_participant: pid }),
+  ownerMerge: (a, b) => rpc("hd_owner_merge", { p_token: ownerToken() || "", p_a: a, p_b: b }),
 };
 
 export const api = DEMO ? local : CFG.mode === "supabase" ? supa : server;

@@ -1,7 +1,8 @@
-import { api, DEMO, clientId, storageAvailable, todayIso } from "./storage.js";
+import { api, DEMO, clientId, storageAvailable, todayIso, requestPersistentStorage } from "./storage.js";
 import * as C from "./calc.js";
 import { buildRows, downloadCsv, downloadXlsx } from "./export.js";
 import { remindersHtml, mountReminders } from "./reminders.js";
+import { safetyHtml, mountSafety, renderRestoreByCode, renderRestoreByLink, upgradeClientId } from "./recovery.js";
 
 const $app = document.getElementById("app");
 const state = {
@@ -142,6 +143,11 @@ function lineChart(canvas, { points, color, yMin, yMax, zeroLine }) {
   state.charts.push(chart);
 }
 
+const restoreCtx = () => ({
+  api, state, toast,
+  titles: Object.fromEntries(Object.entries(state.schema.diaries).map(([k, d]) => [k, d.title])),
+});
+
 // ------------------------------------------------------------------ маршруты
 async function route() {
   destroyCharts();
@@ -153,6 +159,8 @@ async function route() {
   if (a === "history") return renderMyHistory(b);
   if (a === "results") return renderResults(b === "p" ? Number(c) : null);
   if (a === "owner") return renderOwnerActivate();
+  if (a === "restore") { setTabs(null); setTheme(null); return renderRestoreByCode($app, b, restoreCtx()); }
+  if (a === "r") { setTabs(null); setTheme(null); return renderRestoreByLink($app, b, restoreCtx()); }
   return renderHome();
 }
 
@@ -180,7 +188,8 @@ function renderHome() {
     <div class="choice">${btn("female")}${btn("male")}</div>
     <div class="note">${storageAvailable()
       ? "История сохраняется автоматически и привязана к этому браузеру без регистрации. При очистке данных браузера или смене устройства доступ к ней может быть потерян."
-      : "Браузер не разрешает сохранять данные (возможно, включён приватный режим). История может не сохраниться."}</div>
+      : "Браузер не разрешает сохранять данные (возможно, включён приватный режим). История может не сохраниться."}
+      ${api.recoveryAvailable ? ' <a href="#/restore">Восстановить историю</a>' : ""}</div>
   </div>`;
   const r = document.getElementById("retry");
   if (r) r.onclick = () => init(true);
@@ -552,6 +561,7 @@ function historyHtml(sex, profile, entries, { readOnly, title }) {
         ${profile.cycle_day_at_start ? `<span>День цикла при начале: <b>${profile.cycle_day_at_start}</b></span>` : ""}
         <span>${readOnly ? "Наблюдение" : "Продолжительность"}: <b>${esc(fmtDuration(refDays))}</b></span>
         <span>Анкет: <b>${sorted.length}</b></span>
+        ${!readOnly && profile.id > 0 ? `<span>Номер участника: <b>${profile.id}</b></span>` : ""}
       </div>
     </section>
 
@@ -627,11 +637,12 @@ function renderMyHistory(sexArg) {
     : "";
   $app.innerHTML = `<div class="page"><h1>Моя история</h1>${seg}
     ${historyHtml(sex, profile, entries, { readOnly: false, title: state.schema.diaries[sex].title })
-      .replace("</section>", "</section>" + remindersHtml())}
+      .replace("</section>", "</section>" + safetyHtml() + remindersHtml())}
     <div class="note">История привязана к этому браузеру. При очистке данных браузера или смене устройства доступ к ней может быть потерян.</div>
     <div class="actions"><button class="btn danger" id="del-all">Удалить историю этого дневника</button></div>
   </div>`;
   mountHistoryChart(sex, profile, entries);
+  mountSafety(toast);
   mountReminders(profile, sex, toast);
 
   // Обработчик вешается на только что созданный блок страницы, поэтому не накапливается.
@@ -725,8 +736,61 @@ function renderParticipant(pid) {
     return;
   }
   $app.innerHTML = `<div class="page"><p><a href="#/results" class="small">← Все результаты</a></p>
-    ${historyHtml(p.sex, p, entries, { readOnly: true, title: `Участник № ${p.id} · ${p.sex === "female" ? "Ж" : "М"}` })}</div>`;
+    ${historyHtml(p.sex, p, entries, { readOnly: true, title: `Участник № ${p.id} · ${p.sex === "female" ? "Ж" : "М"}` })}
+    ${ownerToolsHtml(p)}</div>`;
   mountHistoryChart(p.sex, p, entries);
+  mountOwnerTools(p);
+}
+
+// Инструменты владельца для участника, потерявшего доступ к истории.
+function ownerToolsHtml(p) {
+  if (!api.recoveryAvailable) return "";
+  const others = state.ownerData.participants.filter((x) => x.sex === p.sex && x.id !== p.id &&
+    state.ownerData.entries.some((e) => e.participant_id === x.id));
+  return `<section class="card"><h2>Если участник потерял доступ к истории</h2>
+    <div class="field"><span class="label">Ссылка восстановления</span>
+      <p class="hint">Отправьте участнику: открыв её на своём телефоне, он вернёт историю. Ссылка одноразовая и действует 14 дней. Если участник уже начал заново под новым номером, записи объединятся.</p>
+      <div class="actions"><button class="btn small" id="own-link">Создать ссылку</button></div>
+      <div id="own-link-out"></div></div>
+    <div class="field"><span class="label">Объединить с другим участником</span>
+      <p class="hint">Если это один и тот же человек под двумя номерами. Анкеты перенесутся в запись с меньшим номером, доступ останется у телефона, с которого заполняли последним.</p>
+      ${others.length ? `<div class="bp"><select id="own-merge-with">${others.map((x) => {
+        const n = state.ownerData.entries.filter((e) => e.participant_id === x.id).length;
+        return `<option value="${x.id}">№ ${x.id} · ${esc(ageLabel(x.age_group))} · начало ${fmtDate(x.start_date)} · ${n} анк.</option>`;
+      }).join("")}</select>
+      <button class="btn small" id="own-merge">Объединить</button></div>` : '<p class="muted">Нет других участников с таким дневником.</p>'}</div>
+    <p class="error" id="own-err" role="alert"></p></section>`;
+}
+
+function mountOwnerTools(p) {
+  const btn = document.getElementById("own-link");
+  if (!btn) return;
+  const err = document.getElementById("own-err");
+  btn.addEventListener("click", async () => {
+    err.textContent = "";
+    try {
+      const tok = await api.ownerRestoreLink(p.id);
+      const link = `${location.href.split("#")[0]}#/r/${tok}`;
+      document.getElementById("own-link-out").innerHTML = `<input type="text" readonly value="${esc(link)}" id="own-link-val" aria-label="Ссылка восстановления">
+        <div class="actions"><button class="btn small ghost" id="own-link-copy">Скопировать</button></div>`;
+      document.getElementById("own-link-copy").addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(link); toast("Ссылка скопирована"); } catch { document.getElementById("own-link-val").select(); }
+      });
+    } catch (e) { err.textContent = e.message; }
+  });
+  const merge = document.getElementById("own-merge");
+  if (merge) merge.addEventListener("click", async () => {
+    const other = Number(document.getElementById("own-merge-with").value);
+    if (!await askConfirm(`Объединить участников № ${p.id} и № ${other}? Действие нельзя отменить.`, "Объединить")) return;
+    err.textContent = "";
+    try {
+      const r = await api.ownerMerge(p.id, other);
+      toast("Записи объединены");
+      state.ownerData = null;
+      destroyCharts();
+      if (await loadOwnerData()) location.hash = `#/results/p/${r.kept}`;
+    } catch (e) { err.textContent = e.message; }
+  });
 }
 
 function renderDashboard() {
@@ -874,7 +938,8 @@ function renderDashboard() {
 // ------------------------------------------------------------------ запуск
 async function init(retry = false) {
   if (DEMO) document.getElementById("demo-banner").hidden = false;
-  clientId(); // создаём технический идентификатор при первом посещении
+  clientId(); // создаём технический идентификатор (код восстановления) при первом посещении
+  requestPersistentStorage();
   if (!state.schema) {
     try {
       const res = await fetch("schema.json", { cache: "no-cache" });
@@ -885,6 +950,7 @@ async function init(retry = false) {
     }
   }
   try {
+    await upgradeClientId(state); // старый формат идентификатора → код восстановления
     state.mine = await api.me();
     state.loadError = null;
   } catch (e) {
