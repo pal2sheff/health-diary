@@ -41,6 +41,10 @@ create table if not exists hd_entries (
   updated_at timestamptz not null default now()
 );
 create index if not exists hd_entries_participant on hd_entries(participant_id);
+-- удалённое участником скрывается у него, но сохраняется у владельца
+alter table hd_entries add column if not exists deleted_at timestamptz;
+alter table hd_entries add column if not exists deleted_kind text;
+alter table hd_participants add column if not exists deleted_at timestamptz;
 -- сроки первой версии: 1 и 2 недели стали 7-м и 14-м днём
 update hd_entries set period = 'd7' where period = 'w1';
 update hd_entries set period = 'd14' where period = 'w2';
@@ -312,7 +316,8 @@ language sql stable security definer set search_path = public, pg_temp as $$
         'id', e.id, 'participant_id', e.participant_id, 'sex', p.sex, 'period', e.period,
         'filled_at', e.filled_at, 'data', e.data, 'created_at', e.created_at, 'updated_at', e.updated_at)
         order by e.filled_at, e.id)
-      from hd_entries e join hd_participants p on p.id = e.participant_id where p.client_hash = p_hash), '[]'::jsonb))
+      from hd_entries e join hd_participants p on p.id = e.participant_id
+      where p.client_hash = p_hash and e.deleted_at is null), '[]'::jsonb))
 $$;
 
 -- ------------------------------------------------------------ API участника
@@ -331,7 +336,7 @@ begin
   end if;
   if p_entry_id is not null then
     select p.sex into v_sex from hd_entries e join hd_participants p on p.id = e.participant_id
-      where e.id = p_entry_id and p.client_hash = h;
+      where e.id = p_entry_id and p.client_hash = h and e.deleted_at is null;
     if not found then perform hd__err('Запись не найдена'); end if;
   else
     v_sex := p_payload->>'sex';
@@ -353,7 +358,7 @@ begin
     update hd_entries set period = v_period, data = dat, updated_at = now() where id = p_entry_id;
     eid := p_entry_id;
   else
-    if (select count(*) from hd_entries where participant_id = pid) >= 300 then
+    if (select count(*) from hd_entries where participant_id = pid) >= 400 then
       perform hd__err('Превышено допустимое количество анкет');
     end if;
     -- дата заполнения фиксируется автоматически (дата устройства, не дальше ±1 дня от сервера)
@@ -367,25 +372,37 @@ begin
   return hd__state(h) || jsonb_build_object('saved_id', eid);
 end $$;
 
+-- Отвязать запись участника от устройства: история у него исчезает, анкеты остаются у владельца.
+create or replace function hd__detach(p_pid bigint) returns void
+language sql security definer set search_path = public, pg_temp as $$
+  update hd_entries set deleted_at = now(), deleted_kind = 'all' where participant_id = p_pid and deleted_at is null;
+  update hd_participants set client_hash = 'deleted:' || id, deleted_at = now(), updated_at = now() where id = p_pid;
+$$;
+
 create or replace function hd_delete_entry(p_client text, p_id bigint) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare h text := hd__hash(p_client); pid bigint;
 begin
   select e.participant_id into pid from hd_entries e join hd_participants p on p.id = e.participant_id
-    where e.id = p_id and p.client_hash = h;
+    where e.id = p_id and p.client_hash = h and e.deleted_at is null;
   if not found then perform hd__err('Запись не найдена'); end if;
-  delete from hd_entries where id = p_id;
-  if not exists (select 1 from hd_entries where participant_id = pid) then
-    delete from hd_participants where id = pid;
+  update hd_entries set deleted_at = now(), deleted_kind = 'entry' where id = p_id;
+  if not exists (select 1 from hd_entries where participant_id = pid and deleted_at is null) then
+    perform hd__detach(pid);
+  end if;
+  if not exists (select 1 from hd_participants where client_hash = h) then
+    delete from hd_push where client_hash = h;
   end if;
   return hd__state(h);
 end $$;
 
 create or replace function hd_delete_all(p_client text, p_sex text) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
-declare h text := hd__hash(p_client);
+declare h text := hd__hash(p_client); pid bigint;
 begin
-  delete from hd_participants where client_hash = h and (p_sex is null or sex = p_sex);
+  for pid in select id from hd_participants where client_hash = h and (p_sex is null or sex = p_sex) loop
+    perform hd__detach(pid);
+  end loop;
   if not exists (select 1 from hd_participants where client_hash = h) then
     delete from hd_push where client_hash = h;  -- история удалена — напоминания больше не нужны
   end if;
@@ -399,7 +416,7 @@ create or replace function hd__merge(p_keep bigint, p_drop bigint, p_hash text) 
 language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   if p_keep = p_drop then
-    update hd_participants set client_hash = p_hash, updated_at = now() where id = p_keep;
+    update hd_participants set client_hash = p_hash, deleted_at = null, updated_at = now() where id = p_keep;
     return;
   end if;
   update hd_entries set participant_id = p_keep where participant_id = p_drop;
@@ -409,7 +426,7 @@ begin
              and sex = (select sex from hd_participants where id = p_keep)) then
     perform hd__err('Не удалось объединить записи');
   end if;
-  update hd_participants set client_hash = p_hash, updated_at = now() where id = p_keep;
+  update hd_participants set client_hash = p_hash, deleted_at = null, updated_at = now() where id = p_keep;
 end $$;
 
 -- Переход на новый формат кода браузера (старые длинные идентификаторы → код восстановления).
@@ -567,10 +584,11 @@ begin
   return jsonb_build_object(
     'participants', coalesce((select jsonb_agg(jsonb_build_object(
         'id', id, 'sex', sex, 'age_group', age_group, 'start_date', start_date,
-        'cycle_day_at_start', cycle_day_at_start) order by id) from hd_participants), '[]'::jsonb),
+        'cycle_day_at_start', cycle_day_at_start, 'deleted_at', deleted_at) order by id) from hd_participants), '[]'::jsonb),
     'entries', coalesce((select jsonb_agg(jsonb_build_object(
         'id', id, 'participant_id', participant_id, 'period', period, 'filled_at', filled_at,
-        'data', data, 'created_at', created_at, 'updated_at', updated_at) order by participant_id, filled_at, id)
+        'data', data, 'created_at', created_at, 'updated_at', updated_at,
+        'deleted_at', deleted_at, 'deleted_kind', deleted_kind) order by participant_id, filled_at, id)
       from hd_entries), '[]'::jsonb));
 end $$;
 

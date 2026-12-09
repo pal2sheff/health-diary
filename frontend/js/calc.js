@@ -85,7 +85,9 @@ const pct = (n, total) => (total ? Math.round((n / total) * 100) : 0);
 // filters: { sex: "all"|"female"|"male", age: "all"|id, period: "any"|periodId }
 export function ownerStats(schema, data, filters) {
   const bySid = new Map();
-  for (const e of data.entries) {
+  // filters.deleted: "include" — учитывать анкеты, удалённые участниками; "exclude" — не учитывать
+  const entries = filters.deleted === "exclude" ? data.entries.filter((e) => !e.deleted_at) : data.entries;
+  for (const e of entries) {
     if (!bySid.has(e.participant_id)) bySid.set(e.participant_id, []);
     bySid.get(e.participant_id).push(e);
   }
@@ -103,6 +105,7 @@ export function ownerStats(schema, data, filters) {
     female: parts.filter((p) => p.sex === "female").length,
     male: parts.filter((p) => p.sex === "male").length,
     entriesCount: parts.reduce((s, p) => s + p.entries.length, 0),
+    deletedCount: parts.reduce((s, p) => s + p.entries.filter((e) => e.deleted_at).length, 0),
     ages: schema.ageGroups.map((a) => ({ ...a, n: parts.filter((p) => p.age_group === a.id).length })),
     indicators: {},
     dynamics: {},

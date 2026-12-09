@@ -261,3 +261,30 @@ def test_owner_restore_link_and_merge(db):
     with pytest.raises(psycopg.errors.RaiseException):
         anon(db, "select hd_owner_merge(%s, %s, %s)", tok, pa, m)  # разные дневники
     anon(db, "select hd_owner_logout(%s)", tok)
+
+
+def test_deleted_by_participant_kept_for_owner(db):
+    tok = anon(db, "select hd_owner_activate(%s)", "owner-code-for-tests")["token"]
+    c = code()
+    st = save(db, c, payload())
+    pid = st["profiles"][0]["id"]
+    e2 = save(db, c, payload("d1"))["entries"][-1]["id"]
+    st = anon(db, "select hd_delete_entry(%s, %s)", c, e2)          # удалил одну анкету
+    assert len(st["entries"]) == 1
+    with pytest.raises(psycopg.errors.RaiseException):
+        save(db, c, payload("d1"), e2)                                 # удалённую не исправить
+    st = anon(db, "select hd_delete_all(%s, %s)", c, None)           # удалил всю историю
+    assert st == {"profiles": [], "entries": []}
+    data = anon(db, "select hd_owner_data(%s)", tok)
+    p = next(x for x in data["participants"] if x["id"] == pid)
+    es = {e["id"]: e for e in data["entries"] if e["participant_id"] == pid}
+    assert p["deleted_at"] and len(es) == 2
+    assert es[e2]["deleted_kind"] == "entry" and all(e["deleted_at"] for e in es.values())
+    # участник может начать дневник заново — это будет новая запись
+    st = save(db, c, payload())
+    assert st["profiles"][0]["id"] != pid and len(st["entries"]) == 1
+    # ссылка владельца возвращает доступ к удалённой истории (анкеты остаются скрытыми у участника)
+    link = anon(db, "select hd_owner_restore_link(%s, %s)", tok, pid)
+    st = anon(db, "select hd_restore_claim(%s, %s)", code(), link)
+    assert st["profiles"][0]["id"] == pid
+    anon(db, "select hd_owner_logout(%s)", tok)

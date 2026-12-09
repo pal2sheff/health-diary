@@ -114,6 +114,11 @@ def init_db() -> None:
             );
             """
         )
+        # удалённое участником скрывается у него, но сохраняется у владельца
+        for table, col in [("entries", "deleted_at"), ("entries", "deleted_kind"), ("participants", "deleted_at")]:
+            cols = {r["name"] for r in con.execute(f"PRAGMA table_info({table})")}
+            if col not in cols:
+                con.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT")
 
 
 def now_iso() -> str:
@@ -323,6 +328,8 @@ def entry_out(row: sqlite3.Row) -> dict:
         "data": json.loads(row["data"]),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
+        "deleted_at": row["deleted_at"],
+        "deleted_kind": row["deleted_kind"],
     }
 
 
@@ -333,6 +340,7 @@ def profile_out(row: sqlite3.Row) -> dict:
         "age_group": row["age_group"],
         "start_date": row["start_date"],
         "cycle_day_at_start": row["cycle_day_at_start"],
+        "deleted_at": row["deleted_at"],
     }
 
 
@@ -362,7 +370,7 @@ def my_state(con: sqlite3.Connection, chash: str) -> dict:
     if ids:
         marks = ",".join("?" * len(ids))
         entries = con.execute(
-            f"SELECT * FROM entries WHERE participant_id IN ({marks}) ORDER BY filled_at, id", ids
+            f"SELECT * FROM entries WHERE participant_id IN ({marks}) AND deleted_at IS NULL ORDER BY filled_at, id", ids
         ).fetchall()
     sex_by_pid = {p["id"]: p["sex"] for p in profiles}
     out_entries = []
@@ -376,7 +384,7 @@ def my_state(con: sqlite3.Connection, chash: str) -> dict:
 def own_entry(con: sqlite3.Connection, chash: str, entry_id: int) -> sqlite3.Row:
     row = con.execute(
         "SELECT e.*, p.sex FROM entries e JOIN participants p ON p.id = e.participant_id"
-        " WHERE e.id = ? AND p.client_hash = ?",
+        " WHERE e.id = ? AND p.client_hash = ? AND e.deleted_at IS NULL",
         (entry_id, chash),
     ).fetchone()
     if not row:
@@ -429,15 +437,25 @@ def update_entry(entry_id: int, payload: dict = Body(...), x_client_id: str | No
         return state
 
 
+def detach(con: sqlite3.Connection, pid: int) -> None:
+    """История исчезает у участника, но анкеты остаются у владельца с пометкой «удалено участником»."""
+    ts = now_iso()
+    con.execute("UPDATE entries SET deleted_at = ?, deleted_kind = 'all' WHERE participant_id = ? AND deleted_at IS NULL",
+                (ts, pid))
+    con.execute("UPDATE participants SET client_hash = 'deleted:' || id, deleted_at = ?, updated_at = ? WHERE id = ?",
+                (ts, ts, pid))
+
+
 @app.delete("/api/entries/{entry_id}")
 def delete_entry(entry_id: int, x_client_id: str | None = Header(default=None)):
     chash = client_hash(x_client_id)
     with db() as con:
         row = own_entry(con, chash, entry_id)
-        con.execute("DELETE FROM entries WHERE id = ?", (entry_id,))
-        left = con.execute("SELECT COUNT(*) FROM entries WHERE participant_id = ?", (row["participant_id"],)).fetchone()[0]
+        con.execute("UPDATE entries SET deleted_at = ?, deleted_kind = 'entry' WHERE id = ?", (now_iso(), entry_id))
+        left = con.execute("SELECT COUNT(*) FROM entries WHERE participant_id = ? AND deleted_at IS NULL",
+                           (row["participant_id"],)).fetchone()[0]
         if left == 0:
-            con.execute("DELETE FROM participants WHERE id = ?", (row["participant_id"],))
+            detach(con, row["participant_id"])
         return my_state(con, chash)
 
 
@@ -448,9 +466,10 @@ def delete_me(sex: str | None = None, x_client_id: str | None = Header(default=N
         if sex:
             if sex not in SEXES:
                 bad("Неизвестный тип дневника")
-            con.execute("DELETE FROM participants WHERE client_hash = ? AND sex = ?", (chash, sex))
-        else:
-            con.execute("DELETE FROM participants WHERE client_hash = ?", (chash,))
+        rows = con.execute("SELECT id FROM participants WHERE client_hash = ? AND (? IS NULL OR sex = ?)",
+                           (chash, sex, sex)).fetchall()
+        for r in rows:
+            detach(con, r["id"])
         return my_state(con, chash)
 
 
@@ -460,7 +479,8 @@ def merge(con: sqlite3.Connection, keep: int, drop: int, chash: str) -> None:
     if keep != drop:
         con.execute("UPDATE entries SET participant_id = ? WHERE participant_id = ?", (keep, drop))
         con.execute("DELETE FROM participants WHERE id = ?", (drop,))
-    con.execute("UPDATE participants SET client_hash = ?, updated_at = ? WHERE id = ?", (chash, now_iso(), keep))
+    con.execute("UPDATE participants SET client_hash = ?, deleted_at = NULL, updated_at = ? WHERE id = ?",
+                (chash, now_iso(), keep))
 
 
 @app.post("/api/rekey")

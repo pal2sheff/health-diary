@@ -180,3 +180,18 @@ def test_restore_and_merge(client):
     assert client.post("/api/owner/merge", json={"a": pa, "b": pb}, headers=oh).json() == {"kept": pa}
     assert len(client.get("/api/me", headers=b).json()["entries"]) == 2
     assert pid_new != pid_old
+
+
+def test_deleted_by_participant_kept_for_owner(client):
+    tok = client.post("/api/owner/activate", json={"code": "test-owner-code"}).json()["token"]
+    h = hdr()
+    client.post("/api/entries", json=female_payload(), headers=h)
+    eid = client.post("/api/entries", json=female_payload("d1"), headers=h).json()["entries"][-1]["id"]
+    assert len(client.delete(f"/api/entries/{eid}", headers=h).json()["entries"]) == 1
+    assert client.put(f"/api/entries/{eid}", json=female_payload("d1"), headers=h).status_code == 404
+    assert client.delete("/api/me", headers=h).json() == {"profiles": [], "entries": []}
+    data = client.get("/api/owner/data", headers={"X-Owner-Token": tok}).json()
+    assert len(data["entries"]) == 2 and all(e["deleted_at"] for e in data["entries"])
+    assert {e["deleted_kind"] for e in data["entries"]} == {"entry", "all"}
+    assert data["participants"][0]["deleted_at"]
+    assert len(client.post("/api/entries", json=female_payload(), headers=h).json()["profiles"]) == 1

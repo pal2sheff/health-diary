@@ -11,7 +11,7 @@ const state = {
   loadError: null,
   owner: false,
   ownerData: null,
-  filters: { sex: "all", age: "all", period: "any" },
+  filters: { sex: "all", age: "all", period: "any", deleted: "include" },
   dynItem: null,
   dynRange: "14",
   charts: [],
@@ -545,7 +545,8 @@ function historyHtml(sex, profile, entries, { readOnly, title }) {
 
   const entryRows = [...sorted].reverse().map((e) => {
     const day = C.daysBetween(profile.start_date, e.filled_at);
-    return `<li><div><div><b>${esc(periodOf(e.period).label)}</b></div>
+    return `<li><div><div><b>${esc(periodOf(e.period).label)}</b>${e.deleted_at
+      ? ` <span class="badge worse">удалено участником ${fmtDate(String(e.deleted_at).slice(0, 10))}</span>` : ""}</div>
       <div class="meta">${fmtDate(e.filled_at)} · ${e.period === "baseline" || day < 0 ? "до начала применения" : day === 0 ? "день начала" : `${day}-й день применения`}${e.data.menstrual_status ? " · " + esc((state.schema.menstrualStatus.find((m) => m.id === e.data.menstrual_status) || {}).label) : ""}${e.data.cycle_day ? `, ${e.data.cycle_day}-й день цикла` : ""}</div>
       ${e.data.notes ? `<div class="meta">Замечания: ${esc(e.data.notes)}</div>` : ""}</div>
       ${readOnly ? "" : `<div class="btns"><a class="btn small ghost" href="#/edit/${e.id}">Исправить</a>
@@ -651,11 +652,11 @@ function renderMyHistory(sexArg) {
     const all = ev.target.closest("#del-all");
     if (!del && !all) return;
     try {
-      if (del && await askConfirm("Удалить эту запись? Действие нельзя отменить.")) {
+      if (del && await askConfirm("Удалить эту анкету из вашей истории? Копия сохранится у исследователя в обезличенном виде.")) {
         const res = await api.remove(Number(del.dataset.del));
         state.mine = { profiles: res.profiles, entries: res.entries };
         toast("Запись удалена");
-      } else if (all && await askConfirm("Удалить всю историю этого дневника? Действие нельзя отменить.")) {
+      } else if (all && await askConfirm("Удалить всю историю этого дневника с этого устройства? Анкеты сохранятся у исследователя в обезличенном виде.")) {
         const res = await api.removeAll(sex);
         state.mine = { profiles: res.profiles, entries: res.entries };
         toast("История удалена");
@@ -845,7 +846,9 @@ function renderDashboard() {
   const people = st.participants.map((p) => {
     const last = p.entries[p.entries.length - 1];
     const days = C.daysBetween(p.start_date, last.filled_at);
+    const nDel = p.entries.filter((e) => e.deleted_at).length;
     return `<li><div><b>Участник № ${p.id}</b> <span class="meta">· ${p.sex === "female" ? "Ж" : "М"} · ${esc(ageLabel(p.age_group))}</span>
+      ${p.deleted_at ? '<span class="badge worse">удалил историю</span>' : nDel ? `<span class="badge same">удалено анкет: ${nDel}</span>` : ""}
       <div class="meta">${p.entries.length} ${plural(p.entries.length, "анкета", "анкеты", "анкет")} · последняя: ${esc(periodOf(last.period).label)}, ${fmtDuration(days).replace(/ \(.*\)$/, "")}</div></div>
       <a class="btn small ghost" href="#/results/p/${p.id}">История</a></li>`;
   }).join("");
@@ -857,6 +860,8 @@ function renderDashboard() {
         <div><label for="fsex">Пол</label><select id="fsex">${sexOpts}</select></div>
         <div><label for="fage">Возраст</label><select id="fage">${ageOpts}</select></div>
         <div><label for="fper">Продолжительность применения</label><select id="fper">${perOpts}</select></div>
+        <div><label for="fdel">Удалённые участниками анкеты</label><select id="fdel">
+          ${opt("include", "Учитывать", fl.deleted)}${opt("exclude", "Не учитывать", fl.deleted)}</select></div>
       </div>
       <div class="actions"><button class="btn small ghost" id="csv">Экспорт CSV</button><button class="btn small ghost" id="xlsx">Экспорт Excel</button>
         <span class="muted small">Экспортируются данные с учётом фильтров.</span></div>
@@ -865,7 +870,7 @@ function renderDashboard() {
       <div class="stat"><div class="n">${st.total}</div><div class="l">участников</div></div>
       <div class="stat"><div class="n">${st.female}</div><div class="l">женщин</div></div>
       <div class="stat"><div class="n">${st.male}</div><div class="l">мужчин</div></div>
-      <div class="stat"><div class="n">${st.entriesCount}</div><div class="l">заполненных дневников</div></div>
+      <div class="stat"><div class="n">${st.entriesCount}</div><div class="l">заполненных дневников${st.deletedCount ? `, из них удалено участниками: ${st.deletedCount}` : ""}</div></div>
     </div>
     ${st.total ? `
     <section class="card"><h2>Возрастные группы</h2><div class="bars">${ageBars}</div></section>
@@ -887,11 +892,12 @@ function renderDashboard() {
   applyBarWidths($app);
 
   const onFilter = () => {
-    state.filters = { sex: document.getElementById("fsex").value, age: document.getElementById("fage").value, period: document.getElementById("fper").value };
+    state.filters = { sex: document.getElementById("fsex").value, age: document.getElementById("fage").value,
+      period: document.getElementById("fper").value, deleted: document.getElementById("fdel").value };
     destroyCharts();
     renderDashboard();
   };
-  ["fsex", "fage", "fper"].forEach((id) => document.getElementById(id).addEventListener("change", onFilter));
+  ["fsex", "fage", "fper", "fdel"].forEach((id) => document.getElementById(id).addEventListener("change", onFilter));
   document.getElementById("reload").onclick = async () => {
     destroyCharts();
     if ((await loadOwnerData()) && location.hash.startsWith("#/results")) renderDashboard();

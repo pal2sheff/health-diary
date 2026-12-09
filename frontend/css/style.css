@@ -311,7 +311,8 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: .93rem; }
 .stack > i.same { background: #aab0b8; }
 .stack > i.worse { background: var(--bad); }
 
-.filters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.filters { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+@media (max-width: 860px) { .filters { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 620px) { .filters { grid-template-columns: 1fr; } }
 .filters label { font-weight: 600; font-size: .88rem; display: block; margin-bottom: 4px; }
 

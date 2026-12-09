@@ -25,7 +25,7 @@ export function buildRows(schema, participants) {
     ...items.map((i) => `${i.sex === "female" ? "Ж" : "М"}: ${i.label}`),
     ...naSections.map((s) => `${s.sex === "female" ? "Ж" : "М"}: ${s.title} — не применимо`),
     "Использовано свечей (сутки — в первые 14 дней, неделя — далее)", "АД систолическое", "АД диастолическое",
-    ...reactions.map((r) => r.label), "Другие нежелательные реакции", "Общая оценка", "Замечания",
+    ...reactions.map((r) => r.label), "Другие нежелательные реакции", "Общая оценка", "Замечания", "Удалено участником",
   ];
   const rows = [header];
   for (const p of participants) {
@@ -51,6 +51,7 @@ export function buildRows(schema, participants) {
           return (d.reactions || []).includes(r.id) ? "да" : "нет";
         }),
         d.other_reactions || "", d.overall ? overallLabel(schema, d.overall) : "", d.notes || "",
+        e.deleted_at ? `${String(e.deleted_at).slice(0, 10)} (${e.deleted_kind === "entry" ? "анкета" : "вся история"})` : "",
       ]);
     }
   }
