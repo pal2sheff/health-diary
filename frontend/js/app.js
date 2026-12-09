@@ -266,7 +266,7 @@ function renderForm(sexArg, editId) {
     ? `<div class="kv"><span>Возраст: <b>${esc(ageLabel(profile.age_group))}</b></span>
          <span>Начало применения: <b>${fmtDate(profile.start_date)}</b></span></div>
        <details class="profile-edit"><summary>Изменить исходные данные</summary>${profileFields}</details>`
-    : `<p class="hint">Заполняется один раз — при следующих посещениях эти данные подставятся автоматически.</p>${profileFields}`;
+    : profileFields;
 
   const periodOpts = schema.periods.map((p) =>
     `<option value="${p.id}" ${p.id === period ? "selected" : ""}>${esc(p.label)}${filled.has(p.id) && p.id !== "extra" ? " — уже заполнено" : ""}</option>`).join("");
@@ -293,7 +293,7 @@ function renderForm(sexArg, editId) {
   $app.innerHTML = `<div class="page">
     <p><a href="${entry ? "#/history/" + sex : "#/"}" class="small">← Назад</a></p>
     <h1>${esc(diary.title)}</h1>
-    <p class="muted">${entry ? `Исправление записи от ${fmtDate(entry.filled_at)}.` : "Заполнение занимает несколько минут. Незаполненные пункты не учитываются в расчётах."}</p>
+    ${entry ? `<p class="muted">Исправление записи от ${fmtDate(entry.filled_at)}.</p>` : ""}
     <form id="form" novalidate>
       <section class="card"><h2>Исходные данные</h2>${profileBlock}</section>
 
@@ -338,7 +338,6 @@ function renderForm(sexArg, editId) {
 
       <section class="card">
         <h2>Дополнительные замечания</h2>
-        <p class="hint">Не вводите персональные данные: имя, телефон, адрес, электронную почту, дату рождения.</p>
         <textarea id="notes" maxlength="1000">${esc(d.notes || "")}</textarea>
       </section>
 
@@ -363,7 +362,6 @@ function renderForm(sexArg, editId) {
     const hint = document.getElementById("period-hint");
     if (entry) hint.textContent = "";
     else if (filled.has(period) && period !== "extra") hint.textContent = "Анкета за этот период уже заполнена. Новая запись будет добавлена, в расчётах учитывается последняя.";
-    else if (!periodTouched) hint.textContent = "Период определён автоматически по дате начала применения. При необходимости выберите другой или «Внеочередное заполнение».";
     else hint.textContent = "";
     form.querySelectorAll("[data-follow]").forEach((el) => (el.hidden = period === "baseline"));
     const pd = (state.schema.periods.find((p) => p.id === period) || {}).day;
