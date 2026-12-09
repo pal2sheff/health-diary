@@ -6,12 +6,13 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.supabase.co; base-uri 'self'; form-action 'self'; worker-src 'self'; manifest-src 'self'">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex">
-  <meta name="theme-color" content="#f6f7f9">
+  <meta name="theme-color" content="#000000">
   <title>Дневник здоровья</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2338414d'/%3E%3Cpath d='M16 8v16M8 16h16' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Дневник">
   <link rel="stylesheet" href="css/style.css">
@@ -20,22 +21,23 @@
   <script type="module" src="js/app.js"></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="wrap topbar-in">
-      <a class="brand" href="#/">Дневник здоровья</a>
-      <nav class="tabs" id="tabs" aria-label="Разделы">
-        <a href="#/" data-tab="fill">Заполнить дневник</a>
-        <a href="#/history" data-tab="history">Моя история</a>
-        <a href="#/results" data-tab="results" hidden>Все результаты</a>
-      </nav>
-    </div>
-  </header>
   <div id="demo-banner" class="demo-banner" hidden>
     Демонстрационная версия: данные хранятся только в этом браузере, общие результаты вымышлены.
   </div>
   <main class="wrap" id="app" tabindex="-1">
     <p class="muted center">Загрузка…</p>
   </main>
+  <nav class="tabbar" id="tabs" aria-label="Разделы">
+    <a href="#/" data-tab="fill">
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 2.5h9.2L20 7.3V20a1.5 1.5 0 0 1-1.5 1.5h-12A1.5 1.5 0 0 1 5 20V4a1.5 1.5 0 0 1 1-1.5Zm8.5 1.6V8h3.9ZM8 12.2v1.6h8v-1.6Zm0 3.6v1.6h5.5v-1.6Z"/></svg>
+      Дневник</a>
+    <a href="#/history" data-tab="history">
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.5 20.5V14h3.6v6.5Zm6.7 0V9h3.6v11.5Zm6.7 0V3.5h3.6v17Z"/></svg>
+      Моя история</a>
+    <a href="#/results" data-tab="results" hidden>
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 3h8v8H3Zm10 0h8v8h-8ZM3 13h8v8H3Zm10 0h8v8h-8Z"/></svg>
+      Результаты</a>
+  </nav>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>
