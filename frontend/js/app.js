@@ -56,6 +56,27 @@ function toast(msg, isError = false) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (t.hidden = true), isError ? 5000 : 2600);
 }
+// Подтверждение действия в окне внутри страницы (стандартный confirm() блокируется в некоторых встроенных окнах).
+function askConfirm(text, okLabel = "Удалить") {
+  return new Promise((resolve) => {
+    const dlg = document.createElement("div");
+    dlg.className = "modal";
+    dlg.innerHTML = `<div class="modal-box" role="alertdialog" aria-modal="true" aria-labelledby="m-t">
+      <p id="m-t">${esc(text)}</p>
+      <div class="actions"><button class="btn danger" data-a="ok">${esc(okLabel)}</button>
+      <button class="btn ghost" data-a="no">Отмена</button></div></div>`;
+    const done = (v) => { dlg.remove(); document.removeEventListener("keydown", onKey); resolve(v); };
+    const onKey = (e) => { if (e.key === "Escape") done(false); };
+    dlg.addEventListener("click", (e) => {
+      const a = e.target.closest("[data-a]");
+      if (a) done(a.dataset.a === "ok");
+      else if (e.target === dlg) done(false);
+    });
+    document.addEventListener("keydown", onKey);
+    document.body.appendChild(dlg);
+    dlg.querySelector('[data-a="no"]').focus();
+  });
+}
 function setTabs(active) {
   document.querySelectorAll("#tabs a").forEach((a) => {
     a.classList.toggle("active", a.dataset.tab === active);
@@ -592,11 +613,11 @@ function renderMyHistory(sexArg) {
     const all = ev.target.closest("#del-all");
     if (!del && !all) return;
     try {
-      if (del && confirm("Удалить эту запись? Действие нельзя отменить.")) {
+      if (del && await askConfirm("Удалить эту запись? Действие нельзя отменить.")) {
         const res = await api.remove(Number(del.dataset.del));
         state.mine = { profiles: res.profiles, entries: res.entries };
         toast("Запись удалена");
-      } else if (all && confirm("Удалить всю историю этого дневника? Действие нельзя отменить.")) {
+      } else if (all && await askConfirm("Удалить всю историю этого дневника? Действие нельзя отменить.")) {
         const res = await api.removeAll(sex);
         state.mine = { profiles: res.profiles, entries: res.entries };
         toast("История удалена");
@@ -784,7 +805,7 @@ function renderDashboard() {
   document.getElementById("csv").onclick = () => downloadCsv(buildRows(schema, st.participants), `dnevnik-zdorovya-${stamp}.csv`);
   document.getElementById("xlsx").onclick = () => downloadXlsx(buildRows(schema, st.participants), `dnevnik-zdorovya-${stamp}.xlsx`);
   document.getElementById("owner-off").onclick = async () => {
-    if (!confirm("Отключить режим владельца на этом устройстве? Для повторного входа понадобится код активации.")) return;
+    if (!await askConfirm("Отключить режим владельца на этом устройстве? Для повторного входа понадобится код активации.", "Отключить")) return;
     try { await api.ownerLogout(); } catch { /* токен уже недействителен */ }
     state.owner = false;
     state.ownerData = null;
