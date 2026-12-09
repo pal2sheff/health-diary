@@ -64,10 +64,14 @@ async function request(method, path, body, extraHeaders = {}) {
 const ownerHeaders = () => ({ "X-Owner-Token": ownerToken() || "" });
 
 // ------------------------------------------------------------ демо (локально)
+const OLD_PERIODS = { w1: "d7", w2: "d14" }; // сроки первой версии дневника
 function localLoad() {
   try {
     const d = JSON.parse(safeGet(KEY_LOCAL));
-    if (d && d.profiles && d.entries) return d;
+    if (d && d.profiles && d.entries) {
+      for (const e of d.entries) e.period = OLD_PERIODS[e.period] || e.period;
+      return d;
+    }
   } catch { /* ignore */ }
   return { profiles: {}, entries: [], nextId: 1 };
 }

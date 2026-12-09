@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = json.loads((ROOT / "frontend" / "schema.json").read_text("utf-8"))
-WEEKS = {p["id"]: p["week"] for p in SCHEMA["periods"]}
+DAYS = {p["id"]: p["day"] for p in SCHEMA["periods"]}
 
 
 def clamp(v: float, lo: int, hi: int) -> int:
@@ -33,8 +33,8 @@ def generate(n_female: int = 34, n_male: int = 28, seed: int = 7, today: dt.date
         rnd_sex = SCHEMA["diaries"][sex]
         weights = [1, 2, 3, 4, 5, 6, 6, 5, 4, 3, 2] if sex == "female" else [1, 1, 2, 3, 4, 5, 6, 6, 5, 4, 3]
         age = rnd.choices(ages, weights)[0]
-        reached = rnd.choice(["w1", "w2", "w3", "w4", "w4", "w8", "w8", "w12", "w12", "w12"])
-        start = today - dt.timedelta(days=WEEKS[reached] * 7 + rnd.randint(0, 5))
+        reached = rnd.choice(["d7", "d10", "d14", "d14", "d14", "w3", "w4", "w6", "w8", "w12"])
+        start = today - dt.timedelta(days=DAYS[reached] + rnd.randint(0, 2))
         responder = rnd.random()  # 0 — без эффекта, 1 — выраженный эффект
         base = {}
         for s in rnd_sex["sections"]:
@@ -53,12 +53,13 @@ def generate(n_female: int = 34, n_male: int = 28, seed: int = 7, today: dt.date
             "id": pid, "sex": sex, "age_group": age, "start_date": start.isoformat(),
             "cycle_day_at_start": cycle_start,
         })
-        periods = ["baseline"] + [p for p in ("w1", "w2", "w3", "w4", "w8", "w12") if WEEKS[p] <= WEEKS[reached]]
-        if rnd.random() < 0.15 and len(periods) > 2:
-            periods.remove(rnd.choice(periods[1:-1]))  # пропущенная анкета
+        follow = [p["id"] for p in SCHEMA["periods"] if p["day"] and p["day"] <= DAYS[reached]]
+        # часть ежедневных анкет пропущена — как в жизни
+        periods = ["baseline"] + [p for p in follow if p == reached or rnd.random() > 0.15]
         for per in periods:
-            w = WEEKS[per]
-            filled = start + dt.timedelta(days=w * 7 + (rnd.randint(-1, 1) if w else -rnd.randint(0, 2)))
+            day = DAYS[per]
+            w = day / 7
+            filled = start + dt.timedelta(days=day if day else -rnd.randint(0, 1))
             filled = min(filled, today)
             effect = responder * min(1.0, w / 8)
             values = {}
@@ -78,10 +79,10 @@ def generate(n_female: int = 34, n_male: int = 28, seed: int = 7, today: dt.date
             data: dict = {"values": values, "na": ["sexual"] if sexual_na else [], "notes": ""}
             if sex == "female":
                 data["menstrual_status"] = status
-                data["cycle_day"] = None if menopause else ((cycle_start or 1) + w * 7 - 1) % 28 + 1
+                data["cycle_day"] = None if menopause else ((cycle_start or 1) + day - 1) % 28 + 1
             if per != "baseline":
-                data["supp_count"] = rnd.choice([5, 6, 7, 7, 7, 7])
-                reactions = [r["id"] for r in rnd_sex["tolerability"]["reactions"] if rnd.random() < 0.07]
+                data["supp_count"] = rnd.choice([1, 1, 1, 0]) if day <= 14 else rnd.choice([5, 6, 7, 7, 7])
+                reactions = [r["id"] for r in rnd_sex["tolerability"]["reactions"] if rnd.random() < 0.02]
                 data["reactions"] = reactions
                 data["other_reactions"] = "лёгкая слабость" if rnd.random() < 0.03 else ""
                 if sex == "male":

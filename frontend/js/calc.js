@@ -110,7 +110,7 @@ export function ownerStats(schema, data, filters) {
     reactions: {},
   };
 
-  const followPeriods = schema.periods.filter((p) => p.week);
+  const followPeriods = schema.periods.filter((p) => p.day);
   for (const sex of ["female", "male"]) {
     const group = parts.filter((p) => p.sex === sex);
     if (!group.length) continue;

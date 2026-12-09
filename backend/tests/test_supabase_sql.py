@@ -76,7 +76,7 @@ def test_save_isolation_and_values(db):
     assert anon(db, "select hd_me(%s)", cid()) == {"profiles": [], "entries": []}
     with pytest.raises(psycopg.errors.RaiseException):
         anon(db, "select hd_delete_entry(%s, %s)", cid(), e["id"])
-    st = save(db, c, payload("w1", na=["sexual"], values={"f_dryness": 3, "f_libido": 9},
+    st = save(db, c, payload("d7", na=["sexual"], values={"f_dryness": 3, "f_libido": 9},
                              reactions=["irritation"], overall="moderate", supp_count=7), None)
     d = st["entries"][-1]["data"]
     assert d["values"] == {"f_dryness": 3} and d["na"] == ["sexual"] and d["overall"] == "moderate"

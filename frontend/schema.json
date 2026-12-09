@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "ageGroups": [
     {"id": "18-24", "label": "18–24 года"},
     {"id": "25-29", "label": "25–29 лет"},
@@ -14,14 +14,32 @@
     {"id": "70+", "label": "70 лет и старше"}
   ],
   "periods": [
-    {"id": "baseline", "label": "До начала применения", "short": "Исходно", "week": 0},
-    {"id": "w1", "label": "1 неделя", "short": "1 нед.", "week": 1},
-    {"id": "w2", "label": "2 недели", "short": "2 нед.", "week": 2},
-    {"id": "w3", "label": "3 недели", "short": "3 нед.", "week": 3},
-    {"id": "w4", "label": "4 недели", "short": "4 нед.", "week": 4},
-    {"id": "w8", "label": "8 недель", "short": "8 нед.", "week": 8},
-    {"id": "w12", "label": "12 недель", "short": "12 нед.", "week": 12},
-    {"id": "extra", "label": "Внеочередное заполнение", "short": "Внеочер.", "week": null}
+    {"id": "baseline", "label": "До начала применения", "short": "Исходно", "day": 0},
+    {"id": "d1", "label": "1-й день", "short": "Д1", "day": 1},
+    {"id": "d2", "label": "2-й день", "short": "Д2", "day": 2},
+    {"id": "d3", "label": "3-й день", "short": "Д3", "day": 3},
+    {"id": "d4", "label": "4-й день", "short": "Д4", "day": 4},
+    {"id": "d5", "label": "5-й день", "short": "Д5", "day": 5},
+    {"id": "d6", "label": "6-й день", "short": "Д6", "day": 6},
+    {"id": "d7", "label": "7-й день (1 неделя)", "short": "Д7", "day": 7},
+    {"id": "d8", "label": "8-й день", "short": "Д8", "day": 8},
+    {"id": "d9", "label": "9-й день", "short": "Д9", "day": 9},
+    {"id": "d10", "label": "10-й день", "short": "Д10", "day": 10},
+    {"id": "d11", "label": "11-й день", "short": "Д11", "day": 11},
+    {"id": "d12", "label": "12-й день", "short": "Д12", "day": 12},
+    {"id": "d13", "label": "13-й день", "short": "Д13", "day": 13},
+    {"id": "d14", "label": "14-й день (2 недели)", "short": "Д14", "day": 14},
+    {"id": "w3", "label": "3 недели", "short": "3 нед.", "day": 21},
+    {"id": "w4", "label": "4 недели", "short": "4 нед.", "day": 28},
+    {"id": "w5", "label": "5 недель", "short": "5 нед.", "day": 35},
+    {"id": "w6", "label": "6 недель", "short": "6 нед.", "day": 42},
+    {"id": "w7", "label": "7 недель", "short": "7 нед.", "day": 49},
+    {"id": "w8", "label": "8 недель", "short": "8 нед.", "day": 56},
+    {"id": "w9", "label": "9 недель", "short": "9 нед.", "day": 63},
+    {"id": "w10", "label": "10 недель", "short": "10 нед.", "day": 70},
+    {"id": "w11", "label": "11 недель", "short": "11 нед.", "day": 77},
+    {"id": "w12", "label": "12 недель", "short": "12 нед.", "day": 84},
+    {"id": "extra", "label": "Внеочередное заполнение", "short": "Внеочер.", "day": null}
   ],
   "menstrualStatus": [
     {"id": "regular", "label": "Регулярный цикл"},
@@ -114,7 +132,7 @@
             {"id": "m_anal_burning", "label": "Жжение", "type": "scale"},
             {"id": "m_swelling", "label": "Отёчность геморроидальных узлов", "type": "scale"},
             {"id": "m_defecation", "label": "Дискомфорт при дефекации", "type": "scale"},
-            {"id": "m_bleeding", "label": "Количество эпизодов кровотечения за неделю", "type": "count", "max": 50, "unit": "за неделю"}
+            {"id": "m_bleeding", "label": "Количество эпизодов кровотечения за последние 7 дней", "type": "count", "max": 50, "unit": "за 7 дней"}
           ]
         },
         {

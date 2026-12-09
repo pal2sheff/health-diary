@@ -97,6 +97,9 @@ def init_db() -> None:
                 updated_at TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_entries_participant ON entries(participant_id);
+            -- сроки первой версии: 1 и 2 недели стали 7-м и 14-м днём
+            UPDATE entries SET period = 'd7' WHERE period = 'w1';
+            UPDATE entries SET period = 'd14' WHERE period = 'w2';
             CREATE TABLE IF NOT EXISTS owner_tokens (
                 token_hash TEXT PRIMARY KEY,
                 created_at TEXT NOT NULL,

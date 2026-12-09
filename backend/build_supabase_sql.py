@@ -90,6 +90,9 @@ create table if not exists hd_entries (
   updated_at timestamptz not null default now()
 );
 create index if not exists hd_entries_participant on hd_entries(participant_id);
+-- сроки первой версии: 1 и 2 недели стали 7-м и 14-м днём
+update hd_entries set period = 'd7' where period = 'w1';
+update hd_entries set period = 'd14' where period = 'w2';
 create table if not exists hd_owner_tokens (
   token_hash text primary key,
   created_at timestamptz not null default now(),

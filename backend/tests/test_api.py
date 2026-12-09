@@ -37,7 +37,7 @@ def test_static_and_headers(client):
     r = client.get("/")
     assert r.status_code == 200 and "Дневник здоровья" in r.text
     assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
-    assert client.get("/schema.json").json()["version"] == 1
+    assert client.get("/schema.json").json()["version"] == 2
 
 
 def test_requires_client_id(client):
@@ -62,7 +62,7 @@ def test_create_history_and_isolation(client):
 
 def test_missing_values_not_zero_and_na(client):
     h = hdr()
-    p = female_payload("w1", values={"f_dryness": 4, "f_libido": 9, "f_arousal": None}, na=["sexual"],
+    p = female_payload("d7", values={"f_dryness": 4, "f_libido": 9, "f_arousal": None}, na=["sexual"],
                        reactions=["irritation"], overall="moderate", supp_count=7)
     st = client.post("/api/entries", json=p, headers=h).json()
     d = st["entries"][0]["data"]
@@ -112,7 +112,7 @@ def test_update_delete_and_delete_all(client):
     st = client.put(f"/api/entries/{eid}", json=upd, headers=h).json()
     assert st["entries"][0]["data"]["values"] == {"f_dryness": 2}
     assert st["profiles"][0]["age_group"] == "40-44"
-    client.post("/api/entries", json=female_payload("w1"), headers=h)
+    client.post("/api/entries", json=female_payload("d7"), headers=h)
     st = client.delete(f"/api/entries/{eid}", headers=h).json()
     assert len(st["entries"]) == 1
     assert client.delete("/api/me", headers=h).json() == {"profiles": [], "entries": []}

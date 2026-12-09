@@ -41,6 +41,9 @@ create table if not exists hd_entries (
   updated_at timestamptz not null default now()
 );
 create index if not exists hd_entries_participant on hd_entries(participant_id);
+-- сроки первой версии: 1 и 2 недели стали 7-м и 14-м днём
+update hd_entries set period = 'd7' where period = 'w1';
+update hd_entries set period = 'd14' where period = 'w2';
 create table if not exists hd_owner_tokens (
   token_hash text primary key,
   created_at timestamptz not null default now(),
@@ -67,11 +70,29 @@ insert into hd_lists (kind, sex, id) values
   ('age', null, '65-69'),
   ('age', null, '70+'),
   ('period', null, 'baseline'),
-  ('period', null, 'w1'),
-  ('period', null, 'w2'),
+  ('period', null, 'd1'),
+  ('period', null, 'd2'),
+  ('period', null, 'd3'),
+  ('period', null, 'd4'),
+  ('period', null, 'd5'),
+  ('period', null, 'd6'),
+  ('period', null, 'd7'),
+  ('period', null, 'd8'),
+  ('period', null, 'd9'),
+  ('period', null, 'd10'),
+  ('period', null, 'd11'),
+  ('period', null, 'd12'),
+  ('period', null, 'd13'),
+  ('period', null, 'd14'),
   ('period', null, 'w3'),
   ('period', null, 'w4'),
+  ('period', null, 'w5'),
+  ('period', null, 'w6'),
+  ('period', null, 'w7'),
   ('period', null, 'w8'),
+  ('period', null, 'w9'),
+  ('period', null, 'w10'),
+  ('period', null, 'w11'),
   ('period', null, 'w12'),
   ('period', null, 'extra'),
   ('menstrual', null, 'regular'),

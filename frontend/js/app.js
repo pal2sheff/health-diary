@@ -11,6 +11,7 @@ const state = {
   ownerData: null,
   filters: { sex: "all", age: "all", period: "any" },
   dynItem: null,
+  dynRange: "14",
   charts: [],
 };
 
@@ -94,29 +95,46 @@ function destroyCharts() {
 function applyBarWidths(root) {
   root.querySelectorAll("[data-w]").forEach((el) => (el.style.width = Math.max(0, Math.min(100, +el.dataset.w)) + "%"));
 }
-function lineChart(canvas, { labels, data, color, yMin, yMax, zeroLine, tooltip }) {
+// Линейный график по реальной шкале времени: x — день от начала применения.
+// points: [{ x, y, title, label }]
+function lineChart(canvas, { points, color, yMin, yMax, zeroLine }) {
   if (!window.Chart) {
     canvas.parentElement.innerHTML = '<p class="muted">Графики не загрузились. Обновите страницу.</p>';
     return;
   }
+  const xs = points.map((p) => p.x);
+  const xMin = Math.min(0, ...xs), xMax = Math.max(1, ...xs);
+  const span = xMax - xMin;
   const chart = new window.Chart(canvas, {
     type: "line",
     data: {
-      labels,
-      datasets: [{ data, borderColor: color, backgroundColor: color, borderWidth: 2.5, pointRadius: 4, pointHoverRadius: 6, tension: 0, spanGaps: true }],
+      datasets: [{ data: points.map((p) => ({ x: p.x, y: p.y })), borderColor: color, backgroundColor: color,
+        borderWidth: 2.5, pointRadius: points.length > 30 ? 2.5 : 4, pointHoverRadius: 6, tension: 0, spanGaps: true }],
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
       animation: false,
-      plugins: { legend: { display: false }, tooltip: { callbacks: { label: tooltip } } },
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: {
+          title: (items) => points[items[0].dataIndex].title,
+          label: (ctx) => " " + points[ctx.dataIndex].label,
+        } },
+      },
       scales: {
         y: {
           min: yMin, max: yMax,
           ticks: { precision: 0, color: "#6a717c" },
           grid: { color: (ctx) => (zeroLine && ctx.tick && ctx.tick.value === 0 ? "#9aa1ab" : "#eceef1") },
         },
-        x: { ticks: { color: "#6a717c", maxRotation: 0, autoSkip: true }, grid: { display: false } },
+        x: {
+          type: "linear",
+          min: xMin, max: xMax,
+          title: { display: true, text: "дни от начала применения", color: "#6a717c" },
+          ticks: { color: "#6a717c", maxRotation: 0, autoSkip: true, stepSize: span <= 16 ? 1 : span <= 35 ? 7 : 14, precision: 0 },
+          grid: { color: "#f3f4f6" },
+        },
       },
     },
   });
@@ -169,16 +187,18 @@ function renderHome() {
 
 // ------------------------------------------------------------------ анкета
 function suggestPeriod(entries, startIso, editingId) {
+  // Первые 14 дней — ежедневные анкеты, затем еженедельные.
   const others = entries.filter((e) => e.id !== editingId);
   const filled = new Set(others.map((e) => e.period));
   const days = C.daysBetween(startIso, todayIso());
-  if (!others.length && days <= 2) return "baseline";
+  if (!others.length && days <= 1) return "baseline";
   if (days <= 0) return filled.has("baseline") ? "extra" : "baseline";
+  const candidates = state.schema.periods.filter((p) => p.day && (days > 14 ? p.day > 14 : p.day <= 14));
   let best = null;
-  for (const p of state.schema.periods) {
-    if (!p.week) continue;
-    if (!best || Math.abs(p.week * 7 - days) < Math.abs(best.week * 7 - days)) best = p;
+  for (const p of candidates) {
+    if (!best || Math.abs(p.day - days) < Math.abs(best.day - days)) best = p;
   }
+  if (Math.abs(best.day - days) > 3) return "extra"; // далеко от недельного срока
   return filled.has(best.id) ? "extra" : best.id;
 }
 
@@ -298,7 +318,7 @@ function renderForm(sexArg, editId) {
 
       <section class="card" data-follow>
         <h2>Переносимость</h2>
-        <div class="field"><label for="supp">Количество использованных свечей за прошедшую неделю</label>
+        <div class="field"><label for="supp" id="supp-label">Количество использованных свечей</label>
           <input type="number" inputmode="numeric" id="supp" min="0" max="50" value="${d.supp_count ?? ""}"></div>
         ${tol.bloodPressure ? `<div class="field"><span class="label">Артериальное давление, если измерялось</span>
           <div class="bp"><input type="number" inputmode="numeric" id="bps" min="60" max="260" placeholder="верхнее" aria-label="Систолическое" value="${d.bp_sys ?? ""}">
@@ -345,6 +365,9 @@ function renderForm(sexArg, editId) {
     else if (!periodTouched) hint.textContent = "Период определён автоматически по дате начала применения. При необходимости выберите другой или «Внеочередное заполнение».";
     else hint.textContent = "";
     form.querySelectorAll("[data-follow]").forEach((el) => (el.hidden = period === "baseline"));
+    const pd = (state.schema.periods.find((p) => p.id === period) || {}).day;
+    document.getElementById("supp-label").textContent = "Количество использованных свечей " +
+      (pd && pd <= 14 ? "за прошедшие сутки" : pd ? "за прошедшую неделю" : "с прошлой анкеты");
   }
   function refreshCycle() {
     const w = document.getElementById("cday-wrap");
@@ -505,7 +528,7 @@ function historyHtml(sex, profile, entries, { readOnly, title }) {
     const list = (d.reactions || []).map((r) => reactLabel[r] || r);
     if ((d.other_reactions || "").trim()) list.push(d.other_reactions.trim());
     const meta = [];
-    if (d.supp_count != null) meta.push(`свечей за неделю: ${d.supp_count}`);
+    if (d.supp_count != null) meta.push(`свечей: ${d.supp_count}`);
     if (d.bp_sys != null || d.bp_dia != null) meta.push(`АД ${d.bp_sys ?? "?"}/${d.bp_dia ?? "?"}`);
     return `<li><div><div>${fmtDate(e.filled_at)} · ${esc(periodOf(e.period).label)}</div>
       ${meta.length ? `<div class="meta">${esc(meta.join(" · "))}</div>` : ""}</div>
@@ -570,12 +593,15 @@ function mountHistoryChart(sex, profile, entries) {
     const pts = sorted.filter((e) => C.valueOf(e, it) !== undefined);
     const maxV = Math.max(...pts.map((e) => C.valueOf(e, it)));
     lineChart(document.getElementById("chart"), {
-      labels: pts.map((e) => [periodOf(e.period).short, fmtShortDate(e.filled_at)]),
-      data: pts.map((e) => C.valueOf(e, it)),
+      points: pts.map((e) => ({
+        x: C.daysBetween(profile.start_date, e.filled_at),
+        y: C.valueOf(e, it),
+        title: `${periodOf(e.period).label} · ${fmtDate(e.filled_at)}`,
+        label: `${it.label}: ${C.valueOf(e, it)}`,
+      })),
       color: accentColor(sex),
       yMin: 0,
       yMax: it.type === "scale" ? 10 : Math.max(5, maxV + 1),
-      tooltip: (ctx) => ` ${it.label}: ${ctx.parsed.y}`,
     });
   };
   sel.addEventListener("change", draw);
@@ -709,7 +735,7 @@ function renderDashboard() {
   const opt = (v, label, cur) => `<option value="${v}" ${v === cur ? "selected" : ""}>${esc(label)}</option>`;
   const sexOpts = [["all", "Все"], ["female", "Женщины"], ["male", "Мужчины"]].map(([v, l]) => opt(v, l, fl.sex)).join("");
   const ageOpts = opt("all", "Все", fl.age) + schema.ageGroups.map((a) => opt(a.id, a.label, fl.age)).join("");
-  const perOpts = opt("any", "Любая (последняя анкета)", fl.period) + schema.periods.filter((p) => p.week).map((p) => opt(p.id, p.label, fl.period)).join("");
+  const perOpts = opt("any", "Любая (последняя анкета)", fl.period) + schema.periods.filter((p) => p.day).map((p) => opt(p.id, p.label, fl.period)).join("");
   const maxAge = Math.max(1, ...st.ages.map((a) => a.n));
 
   const ageBars = st.ages.map((a) => `<div class="bar-row"><span>${esc(a.label)}</span>
@@ -781,8 +807,11 @@ function renderDashboard() {
     <section class="card"><h2>Общая оценка</h2><p class="hint">${fl.period === "any" ? "Последняя" : "На выбранном сроке"} оценка каждого участника.</p>${overallBlock}</section>
     ${indTables}
     <section class="card"><h2>Динамика симптомов</h2>
-      <p class="hint">Среднее изменение относительно исходного уровня у одних и тех же участников. Для симптомов улучшение — ниже нуля, для сексуальной функции — выше нуля.</p>
-      <div class="field"><select id="dyn-item" aria-label="Показатель">${dynOpts}</select></div>
+      <p class="hint">Среднее изменение относительно исходного уровня у одних и тех же участников. Для симптомов улучшение — ниже нуля, для сексуальной функции — выше нуля. Нажмите на точку, чтобы увидеть срок и число участников.</p>
+      <div class="row2"><div class="field"><select id="dyn-item" aria-label="Показатель">${dynOpts}</select></div>
+        <div class="field"><select id="dyn-range" aria-label="Период графика">
+          <option value="14" ${state.dynRange === "14" ? "selected" : ""}>Первые 14 дней (ежедневно)</option>
+          <option value="all" ${state.dynRange === "all" ? "selected" : ""}>Весь срок</option></select></div></div>
       <div class="chart-box"><canvas id="dyn-chart"></canvas></div></section>
     <section class="card"><h2>Частота нежелательных реакций</h2><p class="hint">Доля участников, отметивших реакцию хотя бы один раз.</p>${reactBlocks}</section>
     <section class="card"><details class="people"><summary><h2>Индивидуальные истории (${st.total})</h2></summary>
@@ -822,17 +851,22 @@ function renderDashboard() {
     state.dynItem = sel.value;
     const it = allItems.find((x) => x.id === sel.value);
     const pts = st.dynamics[it.id] || [];
-    const vals = pts.map((p) => (p.delta === null ? null : Math.round(p.delta * 100) / 100));
-    const ext = Math.max(1, ...vals.filter((v) => v !== null).map((v) => Math.ceil(Math.abs(v))));
+    state.dynRange = document.getElementById("dyn-range").value;
+    const shown = pts.filter((p) => p.delta !== null && (state.dynRange === "all" || periodOf(p.period).day <= 14));
+    const ext = Math.max(1, ...shown.map((p) => Math.ceil(Math.abs(p.delta))));
     lineChart(document.getElementById("dyn-chart"), {
-      labels: pts.map((p) => [periodOf(p.period).short, `n=${p.n}`]),
-      data: vals,
+      points: shown.map((p) => ({
+        x: periodOf(p.period).day,
+        y: Math.round(p.delta * 100) / 100,
+        title: periodOf(p.period).label,
+        label: `Среднее изменение: ${fmtDelta(p.delta)} (участников: ${p.n})`,
+      })),
       color: accentColor(it.sex),
       yMin: -ext, yMax: ext, zeroLine: true,
-      tooltip: (ctx) => ` Среднее изменение: ${fmtDelta(ctx.parsed.y)} (n=${pts[ctx.dataIndex].n})`,
     });
   };
   sel.addEventListener("change", draw);
+  document.getElementById("dyn-range").addEventListener("change", draw);
   draw();
 }
 
