@@ -108,7 +108,6 @@ const hourOptions = (sel) => Array.from({ length: 16 }, (_, i) => i + 7)
 
 export function remindersHtml() {
   return `<section class="card" id="reminders"><h2>Напоминания</h2>
-    <p class="hint">Первые 14 дней — каждый день, затем раз в неделю. Номер телефона и почта не нужны.</p>
     <div class="field"><label for="rem-hour">Время напоминания</label>
       <select id="rem-hour">${hourOptions(savedHour())}</select></div>
     <div id="rem-push"></div>
@@ -152,8 +151,7 @@ export async function mountReminders(profile, sex, toast) {
       ? `<p class="badge better">Уведомления включены, ${String(status.hour).padStart(2, "0")}:00</p>
          <div class="actions"><button class="btn small" id="rem-on">Сохранить время</button>
          <button class="btn small danger" id="rem-off">Отключить уведомления</button></div>`
-      : `<div class="actions"><button class="btn" id="rem-on">Включить уведомления</button></div>
-         <p class="hint">Уведомление приходит, только если анкета за этот день ещё не заполнена.</p>`;
+      : `<div class="actions"><button class="btn" id="rem-on">Включить уведомления</button></div>`;
     $push.querySelector("#rem-on").addEventListener("click", async (ev) => {
       $err.textContent = "";
       ev.target.disabled = true;

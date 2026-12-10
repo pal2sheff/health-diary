@@ -216,7 +216,6 @@ function renderHome() {
   $app.innerHTML = `<div class="page">
     <section class="hero">
       <h1>Дневник здоровья</h1>
-      <p>Отмечайте самочувствие до начала и во время применения свечей — дневник покажет, как меняются показатели.</p>
     </section>
     ${state.loadError ? `<div class="note warn">${esc(state.loadError)} <button class="btn small ghost" id="retry">Повторить</button></div>` : ""}
     <h2 class="section-title">Дневники</h2>
@@ -227,9 +226,7 @@ function renderHome() {
       ${api.recoveryAvailable ? `<a class="choice-btn plain" href="#/restore"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 4a8 8 0 1 1-7.7 10.1l2-.5A6 6 0 1 0 8 7.8L10.5 10H4V3.5l2.5 2.5A8 8 0 0 1 12 4Z"/></svg>
         <span><span class="t">Восстановить</span><span class="s">Историю по коду</span></span></a>` : ""}
     </div>` : ""}
-    <div class="note">${storageAvailable()
-      ? "История сохраняется автоматически и привязана к этому браузеру без регистрации. При очистке данных браузера или смене устройства доступ к ней может быть потерян."
-      : "Браузер не разрешает сохранять данные (возможно, включён приватный режим). История может не сохраниться."}</div>
+    ${storageAvailable() ? "" : '<div class="note warn">Браузер не разрешает сохранять данные (возможно, включён приватный режим). История может не сохраниться.</div>'}
   </div>`;
   const r = document.getElementById("retry");
   if (r) r.onclick = () => init(true);
@@ -309,7 +306,6 @@ function renderForm(sexArg, editId) {
         <input type="date" id="start" required value="${esc(startDefault)}"></div>
     </div>
     ${sex === "female" ? `<div class="field"><label for="cstart">День менструального цикла на момент начала применения</label>
-      <p class="hint">Если не знаете или не применимо — оставьте пустым.</p>
       <input type="number" inputmode="numeric" id="cstart" min="1" max="90" value="${profile && profile.cycle_day_at_start != null ? profile.cycle_day_at_start : ""}"></div>` : ""}`;
 
   const profileBlock = profile
@@ -328,7 +324,7 @@ function renderForm(sexArg, editId) {
     const isNa = f.na.has(s.id);
     const items = s.items.map((it) => (it.type === "scale" ? scaleHtml(it, f.values[it.id]) : countHtml(it, f.values[it.id]))).join("");
     return `<section class="card">
-      <h2>${esc(s.title)}</h2><p class="hint">${esc(s.hint)}. ${s.better === "lower" ? "Если симптома нет — отметьте 0" : "Если не можете оценить — пропустите пункт"}; пропущенные пункты не учитываются.</p>
+      <h2>${esc(s.title)}</h2>
       ${s.na ? `<label class="check na"><input type="checkbox" data-na="${s.id}" ${isNa ? "checked" : ""}><span>${esc(s.na)}</span></label>` : ""}
       <div data-section="${s.id}" class="${isNa ? "disabled-block" : ""}">${items}</div>
     </section>`;
@@ -382,7 +378,6 @@ function renderForm(sexArg, editId) {
 
       <section class="card" data-follow>
         <h2>Общая оценка</h2>
-        <p class="hint">Как изменилось состояние с начала применения?</p>
         <div class="radio-list">${overallHtml}</div>
       </section>
 
