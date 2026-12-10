@@ -2,7 +2,7 @@ import { api, DEMO, clientId, storageAvailable, todayIso, requestPersistentStora
 import * as C from "./calc.js";
 import { buildRows, downloadCsv, downloadXlsx } from "./export.js";
 import { remindersHtml, mountReminders } from "./reminders.js";
-import { safetyHtml, mountSafety, makeMemo, renderRestoreByCode, renderRestoreByLink, upgradeClientId } from "./recovery.js";
+import { safetyHtml, mountSafety, renderRestoreByCode, renderRestoreByLink, upgradeClientId } from "./recovery.js";
 
 const $app = document.getElementById("app");
 const state = {
@@ -229,18 +229,12 @@ function renderHome() {
     ${state.loadError ? `<div class="note warn">${esc(state.loadError)} <button class="btn small ghost" id="retry">Повторить</button></div>` : ""}
     <h2 class="section-title">Дневники</h2>
     <div class="choice">${btn("female")}${btn("male")}</div>
-    ${hasHistory || api.recoveryAvailable ? `<div class="choice">
-      ${hasHistory ? `<a class="choice-btn plain" href="#/history"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.5 20.5V14h3.6v6.5Zm6.7 0V9h3.6v11.5Zm6.7 0V3.5h3.6v17Z"/></svg>
-        <span><span class="t">Моя история</span><span class="s">Динамика показателей</span></span></a>` : ""}
-      ${hasHistory && api.recoveryAvailable ? `<button type="button" class="choice-btn plain" id="home-memo"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 2.5h8.2L19 7.3V20a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20V4a1.5 1.5 0 0 1 1-1.5Zm5 7v6.2l-2.3-2.3-1.2 1.2 4.5 4.5 4.5-4.5-1.2-1.2-2.3 2.3V9.5Z"/></svg>
-        <span><span class="t">Памятка</span><span class="s">Скачать PDF с кодами</span></span></button>` : ""}
-      ${api.recoveryAvailable ? `<a class="choice-btn plain" href="#/restore"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 4a8 8 0 1 1-7.7 10.1l2-.5A6 6 0 1 0 8 7.8L10.5 10H4V3.5l2.5 2.5A8 8 0 0 1 12 4Z"/></svg>
-        <span><span class="t">Восстановить</span><span class="s">Историю по коду</span></span></a>` : ""}
+    ${hasHistory ? `<div class="choice">
+      <a class="choice-btn plain" href="#/history"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.5 20.5V14h3.6v6.5Zm6.7 0V9h3.6v11.5Zm6.7 0V3.5h3.6v17Z"/></svg>
+        <span><span class="t">Моя история</span><span class="s">Динамика показателей</span></span></a>
     </div>` : ""}
     ${storageAvailable() ? "" : '<div class="note warn">Браузер не разрешает сохранять данные (возможно, включён приватный режим). История может не сохраниться.</div>'}
   </div>`;
-  const hm = document.getElementById("home-memo");
-  if (hm) hm.addEventListener("click", () => makeMemo(hm, memoInfo, toast));
   const r = document.getElementById("retry");
   if (r) r.onclick = () => init(true);
 }
@@ -682,9 +676,10 @@ function renderMyHistory(sexArg) {
   const profiles = state.mine.profiles;
   if (!profiles.length) {
     setTheme(null);
-    $app.innerHTML = `<div class="page"><h1>Моя история</h1>
+    $app.innerHTML = `<div class="page"><a href="#/" class="back" aria-label="Назад">‹</a><h1>Моя история</h1>
       ${state.loadError ? `<div class="note warn">${esc(state.loadError)}</div>` : ""}
-      <div class="card empty">История пока пуста.<br><br><a class="btn" href="#/">Заполнить дневник</a></div>
+      <div class="card empty">История пока пуста.<br><br><a class="btn" href="#/">Заполнить дневник</a>
+        ${api.recoveryAvailable ? '<br><br><a href="#/restore">Восстановить историю по коду из памятки</a>' : ""}</div>
       <div class="note">История хранится без регистрации и привязана к этому браузеру. При очистке данных браузера или смене устройства доступ к ней может быть потерян.</div></div>`;
     return;
   }
@@ -695,7 +690,7 @@ function renderMyHistory(sexArg) {
   const seg = profiles.length > 1
     ? `<div class="seg">${profiles.map((p) => `<a href="#/history/${p.sex}" class="${p.sex === sex ? "on" : ""}">${esc(state.schema.diaries[p.sex].title)}</a>`).join("")}</div>`
     : "";
-  $app.innerHTML = `<div class="page"><h1>Моя история</h1>${seg}
+  $app.innerHTML = `<div class="page"><a href="#/" class="back" aria-label="Назад">‹</a><h1>Моя история</h1>${seg}
     ${historyHtml(sex, profile, entries, { readOnly: false, title: state.schema.diaries[sex].title })
       .replace("</section>", "</section>" + safetyHtml() + remindersHtml())}
     <div class="note">История привязана к этому браузеру. При очистке данных браузера или смене устройства доступ к ней может быть потерян.</div>
