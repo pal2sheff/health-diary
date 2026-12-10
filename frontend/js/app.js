@@ -240,7 +240,6 @@ function renderHome() {
       <h1 id="home-title">Дневник здоровья</h1>
     </section>
     ${state.loadError ? `<div class="note warn">${esc(state.loadError)} <button class="btn small ghost" id="retry">Повторить</button></div>` : ""}
-    <h2 class="section-title">Дневники</h2>
     <div class="choice">${btn("female")}${btn("male")}</div>
     ${hasHistory ? `<div class="choice">
       <a class="choice-btn plain row-card" href="#/history">${icon("chart-no-axes-combined", { size: "tile" })}
