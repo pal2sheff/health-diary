@@ -22,7 +22,7 @@ export const isStandalone = () => window.matchMedia("(display-mode: standalone)"
 // Кнопка установки — только там, где браузер сам предлагает установку (Android, Chrome).
 function installHtml() {
   if (isStandalone() || !installPrompt) return "";
-  return '<div class="actions"><button class="btn small ghost" id="install">${I("smartphone")}<span class="btn-text">Установить на экран «Домой»</span></button></div>';
+  return `<div class="actions"><button class="btn small ghost" id="install">${I("smartphone")}<span class="btn-text">Установить на экран «Домой»</span></button></div>`;
 }
 
 // --------------------------------------------------- блок в «Моей истории»
@@ -30,9 +30,8 @@ export function safetyHtml() {
   if (!api.recoveryAvailable) return "";
   return `<section class="card" id="safety"><h2 class="hd-heading">${icon("key-round")}<span>Не потеряйте историю</span></h2>
     <p class="muted">Личная ссылка и PDF с QR-кодом для восстановления (сохраните)</p>
-    <input type="text" id="safe-link" readonly value="${esc(personalLink())}" aria-label="Личная ссылка">
     <div class="actions"><button class="btn small" id="safe-copy">${I("copy")}<span class="btn-text">Скопировать ссылку</span></button>
-      ${navigator.share ? '<button class="btn small ghost" id="safe-share">${I("link")}<span class="btn-text">Отправить себе</span></button>' : ""}
+      ${navigator.share ? `<button class="btn small ghost" id="safe-share">${I("link")}<span class="btn-text">Отправить себе</span></button>` : ""}
       <button class="btn small" id="safe-memo">${I("file-text")}<span class="btn-text">Скачать памятку (PDF)</span></button></div>
     ${installHtml()}
   </section>`;
@@ -66,7 +65,17 @@ export function mountSafety(toast, memoInfo) {
   root.querySelector("#safe-memo").addEventListener("click", (ev) => makeMemo(ev.currentTarget, memoInfo, toast));
   const copy = async () => {
     try { await navigator.clipboard.writeText(personalLink()); toast("Ссылка скопирована"); } catch {
-      const el = root.querySelector("#safe-link"); el.select(); toast("Выделите и скопируйте ссылку вручную");
+      // запасной способ для браузеров без доступа к буферу обмена
+      const ta = document.createElement("textarea");
+      ta.value = personalLink();
+      ta.setAttribute("readonly", "");
+      ta.className = "offscreen";
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch { ok = false; }
+      ta.remove();
+      toast(ok ? "Ссылка скопирована" : "Не удалось скопировать. Скачайте памятку (PDF) — в ней есть ссылка и QR-код.", !ok);
     }
   };
   root.querySelector("#safe-copy").addEventListener("click", copy);

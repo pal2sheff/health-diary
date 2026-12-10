@@ -580,3 +580,4 @@ details.people summary h2 { display: flex; }
 .check input[type="checkbox"]:focus-visible { outline: 2px solid #64d2ff; outline-offset: 3px; }
 .check { align-items: center; gap: 12px; }
 .field > label.check { display: flex; font-weight: 500; margin-bottom: 0; }
+.offscreen { position: fixed; left: -9999px; top: 0; opacity: 0; }
