@@ -101,6 +101,12 @@ def init_db() -> None:
             -- сроки первой версии: 1 и 2 недели стали 7-м и 14-м днём
             UPDATE entries SET period = 'd7' WHERE period = 'w1';
             UPDATE entries SET period = 'd14' WHERE period = 'w2';
+            CREATE TABLE IF NOT EXISTS recovery_codes (
+                code_hash TEXT PRIMARY KEY,
+                client_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                used_at TEXT
+            );
             CREATE TABLE IF NOT EXISTS restore_tokens (
                 token_hash TEXT PRIMARY KEY,
                 participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
@@ -470,6 +476,8 @@ def delete_me(sex: str | None = None, x_client_id: str | None = Header(default=N
                            (chash, sex, sex)).fetchall()
         for r in rows:
             detach(con, r["id"])
+        if not con.execute("SELECT 1 FROM participants WHERE client_hash = ?", (chash,)).fetchone():
+            con.execute("DELETE FROM recovery_codes WHERE client_hash = ?", (chash,))
         return my_state(con, chash)
 
 
@@ -534,6 +542,68 @@ def restore_claim(token: str, x_client_id: str | None = Header(default=None)):
         state = my_state(con, chash)
         state["restored_sex"] = sex
         return state
+
+
+# ---------------------------------------------- одноразовые коды из памятки
+def _norm_code(code: str) -> str:
+    return (code or "").strip().upper()
+
+
+@app.post("/api/recovery")
+def recovery_new(x_client_id: str | None = Header(default=None)):
+    chash = client_hash(x_client_id)
+    with db() as con:
+        if not con.execute("SELECT 1 FROM participants WHERE client_hash = ?", (chash,)).fetchone():
+            bad("Сначала заполните хотя бы одну анкету")
+        con.execute("DELETE FROM recovery_codes WHERE client_hash = ? AND used_at IS NULL", (chash,))
+        codes = []
+        for _ in range(4):
+            raw = secrets.token_hex(10).upper()
+            c = "-".join(raw[i:i + 4] for i in range(0, 20, 4))
+            con.execute("INSERT INTO recovery_codes (code_hash, client_hash, created_at) VALUES (?, ?, ?)",
+                        (token_hash(c), chash, now_iso()))
+            codes.append(c)
+    return {"codes": codes}
+
+
+def _recovery_row(con: sqlite3.Connection, code: str):
+    return con.execute("SELECT client_hash FROM recovery_codes WHERE code_hash = ? AND used_at IS NULL",
+                       (token_hash(_norm_code(code)),)).fetchone()
+
+
+@app.get("/api/recovery/{code}")
+def recovery_info(code: str):
+    with db() as con:
+        row = _recovery_row(con, code)
+        if not row:
+            return {"valid": False}
+        profiles = [
+            {"sex": p["sex"], "entries": con.execute(
+                "SELECT COUNT(*) FROM entries WHERE participant_id = ? AND deleted_at IS NULL", (p["id"],)).fetchone()[0]}
+            for p in con.execute("SELECT id, sex FROM participants WHERE client_hash = ?", (row["client_hash"],))
+        ]
+        return {"valid": True, "profiles": profiles}
+
+
+@app.post("/api/recovery/{code}")
+def recovery_claim(code: str, x_client_id: str | None = Header(default=None)):
+    chash = client_hash(x_client_id)
+    with db() as con:
+        row = _recovery_row(con, code)
+        if not row:
+            bad("Код недействителен или уже использован")
+        old = row["client_hash"]
+        if old != chash:
+            for p in con.execute("SELECT id, sex FROM participants WHERE client_hash = ?", (old,)).fetchall():
+                other = con.execute("SELECT id FROM participants WHERE client_hash = ? AND sex = ?",
+                                    (chash, p["sex"])).fetchone()
+                if other:
+                    merge(con, min(p["id"], other["id"]), max(p["id"], other["id"]), chash)
+                else:
+                    merge(con, p["id"], p["id"], chash)
+            con.execute("UPDATE recovery_codes SET client_hash = ? WHERE client_hash = ?", (chash, old))
+        con.execute("UPDATE recovery_codes SET used_at = ? WHERE code_hash = ?", (now_iso(), token_hash(_norm_code(code))))
+        return my_state(con, chash)
 
 
 # --------------------------------------------------------------- владелец

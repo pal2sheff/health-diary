@@ -210,6 +210,9 @@ const server = {
   restoreClaim: (token) => request("POST", `/api/restore/${encodeURIComponent(token)}`),
   ownerRestoreLink: async (pid) => (await request("POST", "/api/owner/restore-link", { participant_id: pid }, ownerHeaders())).token,
   ownerMerge: (a, b) => request("POST", "/api/owner/merge", { a, b }, ownerHeaders()),
+  recoveryNew: () => request("POST", "/api/recovery"),
+  recoveryInfo: (code) => request("GET", `/api/recovery/${encodeURIComponent(code)}`),
+  recoveryClaim: (code) => request("POST", `/api/recovery/${encodeURIComponent(code)}`),
 };
 
 // ------------------------------------------------------------------ Supabase
@@ -276,6 +279,9 @@ const supa = {
   restoreClaim: (token) => rpc("hd_restore_claim", { p_client: clientId(), p_token: token }),
   ownerRestoreLink: (pid) => rpc("hd_owner_restore_link", { p_token: ownerToken() || "", p_participant: pid }),
   ownerMerge: (a, b) => rpc("hd_owner_merge", { p_token: ownerToken() || "", p_a: a, p_b: b }),
+  recoveryNew: () => rpc("hd_recovery_new", { p_client: clientId() }),
+  recoveryInfo: (code) => rpc("hd_recovery_info", { p_code: code }),
+  recoveryClaim: (code) => rpc("hd_recovery_claim", { p_client: clientId(), p_code: code }),
 };
 
 export const api = DEMO ? local : CFG.mode === "supabase" ? supa : server;

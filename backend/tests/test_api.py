@@ -195,3 +195,16 @@ def test_deleted_by_participant_kept_for_owner(client):
     assert {e["deleted_kind"] for e in data["entries"]} == {"entry", "all"}
     assert data["participants"][0]["deleted_at"]
     assert len(client.post("/api/entries", json=female_payload(), headers=h).json()["profiles"]) == 1
+
+
+def test_one_time_recovery_codes(client):
+    old, new = hdr(), hdr()
+    assert client.post("/api/recovery", headers=old).status_code == 400
+    client.post("/api/entries", json=female_payload(), headers=old)
+    codes = client.post("/api/recovery", headers=old).json()["codes"]
+    assert len(codes) == 4
+    assert client.get(f"/api/recovery/{codes[0].lower()}").json()["profiles"][0]["entries"] == 1
+    assert len(client.post(f"/api/recovery/{codes[0]}", headers=new).json()["entries"]) == 1
+    assert client.get("/api/me", headers=old).json()["entries"] == []
+    assert client.post(f"/api/recovery/{codes[0]}", headers=hdr()).status_code == 400
+    assert len(client.post(f"/api/recovery/{codes[1]}", headers=hdr()).json()["entries"]) == 1

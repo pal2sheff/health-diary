@@ -288,3 +288,31 @@ def test_deleted_by_participant_kept_for_owner(db):
     st = anon(db, "select hd_restore_claim(%s, %s)", code(), link)
     assert st["profiles"][0]["id"] == pid
     anon(db, "select hd_owner_logout(%s)", tok)
+
+
+def test_one_time_recovery_codes(db):
+    old_dev, new_dev = code(), code()
+    with pytest.raises(psycopg.errors.RaiseException):
+        anon(db, "select hd_recovery_new(%s)", old_dev)          # без анкет кодов нет
+    save(db, old_dev, payload())
+    save(db, old_dev, payload("d1"))
+    codes = anon(db, "select hd_recovery_new(%s)", old_dev)["codes"]
+    assert len(codes) == 4 and len(set(codes)) == 4
+    import re as _re
+    assert all(_re.fullmatch(r"[0-9A-F]{4}(-[0-9A-F]{4}){4}", c) for c in codes)
+    info = anon(db, "select hd_recovery_info(%s)", codes[0].lower())
+    assert info["valid"] and info["profiles"][0]["entries"] == 2
+    st = anon(db, "select hd_recovery_claim(%s, %s)", new_dev, codes[0])
+    assert len(st["entries"]) == 2
+    assert anon(db, "select hd_me(%s)", old_dev)["entries"] == []    # старое устройство без доступа
+    with pytest.raises(psycopg.errors.RaiseException):
+        anon(db, "select hd_recovery_claim(%s, %s)", code(), codes[0])   # один код — один вход
+    third = code()
+    st = anon(db, "select hd_recovery_claim(%s, %s)", third, codes[1])  # оставшиеся коды работают
+    assert len(st["entries"]) == 2
+    # новые коды отменяют прежние неиспользованные
+    fresh = anon(db, "select hd_recovery_new(%s)", third)["codes"]
+    assert anon(db, "select hd_recovery_info(%s)", codes[2])["valid"] is False
+    assert anon(db, "select hd_recovery_info(%s)", fresh[0])["valid"] is True
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        anon(db, "select count(*) from hd_recovery")

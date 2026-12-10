@@ -121,6 +121,15 @@ create table if not exists hd_push (
 create index if not exists hd_push_client on hd_push(client_hash);
 
 -- одноразовые ссылки восстановления истории, которые выдаёт владелец
+-- одноразовые коды восстановления из памятки участника (хранятся только хеши)
+create table if not exists hd_recovery (
+  code_hash text primary key,
+  client_hash text not null,
+  created_at timestamptz not null default now(),
+  used_at timestamptz
+);
+create index if not exists hd_recovery_client on hd_recovery(client_hash);
+
 create table if not exists hd_restore (
   token_hash text primary key,
   participant_id bigint not null references hd_participants(id) on delete cascade,
@@ -141,7 +150,7 @@ __LISTS__
 do $$
 declare t text;
 begin
-  foreach t in array array['hd_config','hd_participants','hd_entries','hd_owner_tokens','hd_owner_attempts','hd_lists','hd_items','hd_push','hd_restore'] loop
+  foreach t in array array['hd_config','hd_participants','hd_entries','hd_owner_tokens','hd_owner_attempts','hd_lists','hd_items','hd_push','hd_restore','hd_recovery'] loop
     execute format('alter table %I enable row level security', t);
     execute format('revoke all on table %I from public', t);
     if exists (select 1 from pg_roles where rolname = 'anon') then
@@ -348,6 +357,7 @@ begin
   end if;
   if not exists (select 1 from hd_participants where client_hash = h) then
     delete from hd_push where client_hash = h;
+    delete from hd_recovery where client_hash = h;
   end if;
   return hd__state(h);
 end $$;
@@ -360,7 +370,8 @@ begin
     perform hd__detach(pid);
   end loop;
   if not exists (select 1 from hd_participants where client_hash = h) then
-    delete from hd_push where client_hash = h;  -- история удалена — напоминания больше не нужны
+    delete from hd_push where client_hash = h;
+    delete from hd_recovery where client_hash = h;  -- история удалена — напоминания больше не нужны
   end if;
   return hd__state(h);
 end $$;
@@ -406,6 +417,58 @@ language sql stable security definer set search_path = public, pg_temp as $$
     from hd_restore r join hd_participants p on p.id = r.participant_id
     where r.token_hash = hd__sha(coalesce(p_token, '')) and r.used_at is null and r.expires_at > now()),
     jsonb_build_object('valid', false)) $$;
+
+-- Памятка: 4 новых одноразовых кода восстановления (прежние неиспользованные перестают действовать).
+create or replace function hd_recovery_new(p_client text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare h text := hd__hash(p_client); codes text[] := '{}'; c text; raw text;
+begin
+  if not exists (select 1 from hd_participants where client_hash = h) then
+    perform hd__err('Сначала заполните хотя бы одну анкету');
+  end if;
+  delete from hd_recovery where client_hash = h and used_at is null;
+  for i in 1..4 loop
+    raw := upper(substr(encode(sha256(convert_to(gen_random_uuid()::text || gen_random_uuid()::text, 'UTF8')), 'hex'), 1, 20));
+    c := substr(raw, 1, 4) || '-' || substr(raw, 5, 4) || '-' || substr(raw, 9, 4) || '-' || substr(raw, 13, 4) || '-' || substr(raw, 17, 4);
+    insert into hd_recovery (code_hash, client_hash) values (hd__sha(c), h);
+    codes := codes || c;
+  end loop;
+  return jsonb_build_object('codes', to_jsonb(codes));
+end $$;
+
+create or replace function hd_recovery_info(p_code text) returns jsonb
+language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce((
+    select jsonb_build_object('valid', true,
+      'profiles', coalesce((select jsonb_agg(jsonb_build_object('sex', p.sex,
+          'entries', (select count(*) from hd_entries e where e.participant_id = p.id and e.deleted_at is null)))
+        from hd_participants p where p.client_hash = r.client_hash), '[]'::jsonb))
+    from hd_recovery r where r.code_hash = hd__sha(upper(btrim(coalesce(p_code, '')))) and r.used_at is null),
+    jsonb_build_object('valid', false)) $$;
+
+-- Вход по одноразовому коду: история переходит на текущее устройство, код больше не действует.
+create or replace function hd_recovery_claim(p_client text, p_code text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare h text := hd__hash(p_client); h_old text; p record; other bigint;
+begin
+  select client_hash into h_old from hd_recovery
+    where code_hash = hd__sha(upper(btrim(coalesce(p_code, '')))) and used_at is null for update;
+  if not found then perform hd__err('Код недействителен или уже использован'); end if;
+  if h_old <> h then
+    for p in select id, sex from hd_participants where client_hash = h_old loop
+      select id into other from hd_participants where client_hash = h and sex = p.sex;
+      if other is null then
+        perform hd__merge(p.id, p.id, h);
+      else
+        perform hd__merge(least(p.id, other), greatest(p.id, other), h);
+      end if;
+    end loop;
+    update hd_push set client_hash = h where client_hash = h_old;
+    update hd_recovery set client_hash = h where client_hash = h_old;
+  end if;
+  update hd_recovery set used_at = now() where code_hash = hd__sha(upper(btrim(p_code)));
+  return hd__state(h);
+end $$;
 
 -- Участник открыл ссылку владельца: история переходит на его текущее устройство.
 -- Если на устройстве уже начат новый дневник того же типа, записи объединяются.
@@ -651,7 +714,8 @@ begin
       hd_owner_data(text), hd_owner_backup(text), hd_push_key(), hd_push_subscribe(text, jsonb, int, text),
       hd_push_status(text, text), hd_push_unsubscribe(text, text), hd_owner_push_due(text),
       hd_owner_push_done(text, bigint[], bigint[]), hd_rekey(text, text), hd_restore_info(text),
-      hd_restore_claim(text, text), hd_owner_restore_link(text, bigint), hd_owner_merge(text, bigint, bigint) to anon;
+      hd_restore_claim(text, text), hd_owner_restore_link(text, bigint), hd_owner_merge(text, bigint, bigint),
+      hd_recovery_new(text), hd_recovery_info(text), hd_recovery_claim(text, text) to anon;
   end if;
 end $$;
 

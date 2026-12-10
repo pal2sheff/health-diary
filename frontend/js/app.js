@@ -689,7 +689,13 @@ function renderMyHistory(sexArg) {
     <div class="actions"><button class="btn danger" id="del-all">Удалить историю этого дневника</button></div>
   </div>`;
   mountHistoryChart(sex, profile, entries);
-  mountSafety(toast);
+  mountSafety(toast, () => {
+    const ps = state.mine.profiles;
+    return {
+      diaries: ps.map((p) => ({ title: state.schema.diaries[p.sex].title, number: p.id, start: p.start_date })),
+      accent: ps.length === 1 ? (ps[0].sex === "female" ? "#8d3f52" : "#3c5d8a") : "#38414d",
+    };
+  });
   mountReminders(profile, sex, toast);
 
   // Обработчик вешается на только что созданный блок страницы, поэтому не накапливается.

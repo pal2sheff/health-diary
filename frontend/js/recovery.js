@@ -36,15 +36,32 @@ export function safetyHtml() {
       <input type="text" id="safe-link" readonly value="${esc(personalLink())}" aria-label="Личная ссылка">
       <div class="actions"><button class="btn small" id="safe-copy">Скопировать ссылку</button>
         ${navigator.share ? '<button class="btn small ghost" id="safe-share">Отправить себе</button>' : ""}</div></div>
-    <div class="field"><span class="label">Код восстановления</span>
-      <p class="code" id="safe-code">${esc(clientId())}</p>
-      <p class="hint">Код можно ввести вручную: главная страница → «Восстановить историю».</p></div>
+    <div class="field"><span class="label">Памятка для восстановления</span>
+      <p class="hint">PDF с QR-кодом, личной ссылкой и четырьмя одноразовыми кодами. Сохраните в личной папке или распечатайте.</p>
+      <div class="actions"><button class="btn small" id="safe-memo">Скачать памятку (PDF)</button></div></div>
   </section>`;
 }
 
-export function mountSafety(toast) {
+export function mountSafety(toast, memoInfo) {
   const root = document.getElementById("safety");
   if (!root) return;
+  root.querySelector("#safe-memo").addEventListener("click", async (ev) => {
+    const btn = ev.target;
+    btn.disabled = true;
+    const label = btn.textContent;
+    btn.textContent = "Готовим памятку…";
+    try {
+      const { codes } = await api.recoveryNew();
+      const { downloadMemo } = await import("./memo.js");
+      await downloadMemo({ site: baseUrl(), link: personalLink(), codes, ...memoInfo() });
+      toast("Памятка сохранена. Прежние неиспользованные коды больше не действуют.");
+    } catch (e) {
+      toast(e.message || "Не удалось создать памятку", true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  });
   const copy = async () => {
     try { await navigator.clipboard.writeText(personalLink()); toast("Ссылка скопирована"); } catch {
       const el = root.querySelector("#safe-link"); el.select(); toast("Выделите и скопируйте ссылку вручную");
@@ -77,15 +94,20 @@ export async function renderRestoreByCode($app, codeArg, ctx) {
   }
   const show = (inner) => { $app.innerHTML = `<div class="page"><section class="card"><h1>Восстановление истории</h1>${inner}</section></div>`; };
   const code = normalizeCode(codeArg);
+  const oneTime = normalizeOneTime(codeArg);
+  if (oneTime) return restoreByOneTime($app, oneTime, ctx, show);
   if (!code) {
-    show(`<p class="muted">Введите код восстановления из блока «Не потеряйте историю» или откройте сохранённую личную ссылку.</p>
+    show(`<p class="muted">Введите один из кодов восстановления из памятки или откройте сохранённую личную ссылку.</p>
       <form id="rf"><div class="field"><label for="rcode">Код восстановления</label>
-      <input type="text" id="rcode" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX"></div>
+      <input type="text" id="rcode" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX"></div>
       <p class="error" id="rerr" role="alert"></p><button class="btn" type="submit">Найти историю</button></form>`);
     document.getElementById("rf").addEventListener("submit", (ev) => {
       ev.preventDefault();
-      const c = normalizeCode(document.getElementById("rcode").value);
-      if (!c) { document.getElementById("rerr").textContent = "Код состоит из 16 букв и цифр, например K7QM-2XPD-9HRT-4WCA"; return; }
+      const v = document.getElementById("rcode").value;
+      const one = normalizeOneTime(v);
+      if (one) { restoreByOneTime($app, one, ctx, show); return; }
+      const c = normalizeCode(v);
+      if (!c) { document.getElementById("rerr").textContent = "Проверьте код: он указан в памятке, например 5195-AE29-D9A8-9451-70CF"; return; }
       location.replace(`#/restore/${c}`);
     });
     return;
@@ -113,6 +135,34 @@ export async function renderRestoreByCode($app, codeArg, ctx) {
     ctx.state.mine = { profiles: found.profiles, entries: found.entries };
     ctx.toast("История восстановлена");
     location.replace("#/history"); // код не остаётся в адресной строке
+  });
+}
+
+// Одноразовый код из памятки: 20 знаков (0–9, A–F) в пяти группах.
+function normalizeOneTime(s) {
+  const c = String(s || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
+  return /^[0-9A-F]{20}$/.test(c) ? c.match(/.{4}/g).join("-") : "";
+}
+
+async function restoreByOneTime($app, code, ctx, show) {
+  show('<p class="muted">Проверка кода…</p>');
+  let info;
+  try { info = await api.recoveryInfo(code); } catch (e) { show(`<p class="error">${esc(e.message)}</p>`); return; }
+  if (!info.valid) {
+    show('<p>Код недействителен или уже использован. Попробуйте другой код из памятки.</p><a class="btn ghost" href="#/restore">Ввести другой код</a>');
+    return;
+  }
+  const what = info.profiles.map((p) => `${ctx.titles[p.sex]}: ${anket(p.entries)}`).join("; ");
+  show(`<p>Найдена история — ${esc(what)}. Она будет перенесена на это устройство, код после этого перестанет действовать.</p>
+    <div class="actions"><button class="btn" id="rgo">Восстановить</button><a class="btn ghost" href="#/">Отмена</a></div><p class="error" id="rerr"></p>`);
+  document.getElementById("rgo").addEventListener("click", async (ev) => {
+    ev.target.disabled = true;
+    try {
+      const st = await api.recoveryClaim(code);
+      ctx.state.mine = { profiles: st.profiles, entries: st.entries };
+      ctx.toast("История восстановлена. Скачайте новую памятку.");
+      location.replace("#/history");
+    } catch (e) { document.getElementById("rerr").textContent = e.message; ev.target.disabled = false; }
   });
 }
 
