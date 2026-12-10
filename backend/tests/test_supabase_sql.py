@@ -316,3 +316,27 @@ def test_one_time_recovery_codes(db):
     assert anon(db, "select hd_recovery_info(%s)", fresh[0])["valid"] is True
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         anon(db, "select count(*) from hd_recovery")
+
+
+def test_owner_hard_delete(db):
+    tok = anon(db, "select hd_owner_activate(%s)", "owner-code-for-tests")["token"]
+    c = code()
+    st = save(db, c, payload())
+    pid = st["profiles"][0]["id"]
+    e2 = save(db, c, payload("d1"))["entries"][-1]["id"]
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        anon(db, "select hd_owner_delete_entry(%s, %s)", "guess", e2)
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        anon(db, "select hd_owner_delete_participant(%s, %s)", "guess", pid)
+    assert anon(db, "select hd_owner_delete_entry(%s, %s)", tok, e2) is True
+    assert len(anon(db, "select hd_me(%s)", c)["entries"]) == 1
+    assert db.execute("select count(*) from hd_entries where id = %s", (e2,)).fetchone()[0] == 0  # удалено из базы
+    assert anon(db, "select hd_owner_delete_participant(%s, %s)", tok, pid) is True
+    assert anon(db, "select hd_me(%s)", c) == {"profiles": [], "entries": []}
+    assert db.execute("select count(*) from hd_participants where id = %s", (pid,)).fetchone()[0] == 0
+    # удаление последней анкеты удаляет и участника
+    c2 = code()
+    st = save(db, c2, payload())
+    anon(db, "select hd_owner_delete_entry(%s, %s)", tok, st["entries"][0]["id"])
+    assert db.execute("select count(*) from hd_participants where id = %s", (st["profiles"][0]["id"],)).fetchone()[0] == 0
+    anon(db, "select hd_owner_logout(%s)", tok)

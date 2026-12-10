@@ -738,6 +738,35 @@ begin
   return jsonb_build_object('kept', keep);
 end $$;
 
+-- Владелец: окончательно удалить анкету (например, тестовую). Пустой участник удаляется целиком.
+create or replace function hd_owner_delete_entry(p_token text, p_id bigint) returns boolean
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare pid bigint;
+begin
+  if not hd__owner_ok(p_token) then raise exception using message = 'Доступ запрещён', errcode = '42501'; end if;
+  delete from hd_entries where id = p_id returning participant_id into pid;
+  if pid is null then perform hd__err('Анкета не найдена'); end if;
+  if not exists (select 1 from hd_entries where participant_id = pid) then
+    perform hd_owner_delete_participant(p_token, pid);
+  end if;
+  return true;
+end $$;
+
+-- Владелец: окончательно удалить участника со всеми анкетами (например, тестового).
+create or replace function hd_owner_delete_participant(p_token text, p_id bigint) returns boolean
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare h text;
+begin
+  if not hd__owner_ok(p_token) then raise exception using message = 'Доступ запрещён', errcode = '42501'; end if;
+  delete from hd_participants where id = p_id returning client_hash into h;
+  if h is null then perform hd__err('Участник не найден'); end if;
+  if not exists (select 1 from hd_participants where client_hash = h) then
+    delete from hd_push where client_hash = h;
+    delete from hd_recovery where client_hash = h;
+  end if;
+  return true;
+end $$;
+
 -- права: браузер (роль anon) может вызывать только публичные функции
 do $$
 declare f text;
@@ -758,7 +787,7 @@ begin
       hd_owner_data(text), hd_owner_backup(text), hd_push_key(), hd_push_subscribe(text, jsonb, int, text),
       hd_push_status(text, text), hd_push_unsubscribe(text, text), hd_owner_push_due(text),
       hd_owner_push_done(text, bigint[], bigint[]), hd_rekey(text, text), hd_restore_info(text),
-      hd_restore_claim(text, text), hd_owner_restore_link(text, bigint), hd_owner_merge(text, bigint, bigint),
+      hd_restore_claim(text, text), hd_owner_restore_link(text, bigint), hd_owner_merge(text, bigint, bigint), hd_owner_delete_entry(text, bigint), hd_owner_delete_participant(text, bigint),
       hd_recovery_new(text), hd_recovery_info(text), hd_recovery_claim(text, text) to anon;
   end if;
 end $$;

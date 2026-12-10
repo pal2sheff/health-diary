@@ -3,6 +3,7 @@ import * as C from "./calc.js";
 import { buildRows, downloadCsv, downloadXlsx } from "./export.js";
 import { remindersHtml, mountReminders } from "./reminders.js";
 import { icon, itemIcon, sectionIcon, headingIcon, reactionIcon, diaryIcon } from "./icon-map.js";
+import { isStandalone, isIos, promptInstall } from "./recovery.js";
 import { safetyHtml, mountSafety, renderRestoreByCode, renderRestoreByLink, upgradeClientId } from "./recovery.js";
 
 const $app = document.getElementById("app");
@@ -61,6 +62,21 @@ function toast(msg, isError = false) {
   toastTimer = setTimeout(() => (t.hidden = true), isError ? 5000 : 2600);
 }
 // Подтверждение действия в окне внутри страницы (стандартный confirm() блокируется в некоторых встроенных окнах).
+// Информационное окно с одной кнопкой.
+function showInfo(title, lines) {
+  const dlg = document.createElement("div");
+  dlg.className = "modal";
+  dlg.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="i-t">
+    <h2 id="i-t">${esc(title)}</h2><ol class="steps">${lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ol>
+    <div class="actions"><button class="btn" data-a="ok">Понятно</button></div></div>`;
+  const close = () => { dlg.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  dlg.addEventListener("click", (e) => { if (e.target === dlg || e.target.closest("[data-a]")) close(); });
+  document.addEventListener("keydown", onKey);
+  document.body.appendChild(dlg);
+  dlg.querySelector("[data-a]").focus();
+}
+
 function askConfirm(text, okLabel = "Удалить") {
   return new Promise((resolve) => {
     const dlg = document.createElement("div");
@@ -231,8 +247,20 @@ function renderHome() {
         <span class="rc-text"><span class="t">Моя история</span><span class="s">Динамика показателей</span></span>
         ${icon("chevron-right", { color: false, cls: "rc-chev" })}</a>
     </div>` : ""}
+    ${isStandalone() ? "" : `<div class="choice">
+      <button type="button" class="choice-btn plain row-card" id="home-install">${icon("smartphone", { size: "tile", cls: "ic-cyan" })}
+        <span class="rc-text"><span class="t">Добавить на главный экран</span><span class="s">Дневник откроется как приложение</span></span>
+        ${icon("chevron-right", { color: false, cls: "rc-chev" })}</button>
+    </div>`}
     ${storageAvailable() ? "" : '<div class="note warn">Браузер не разрешает сохранять данные (возможно, включён приватный режим). История может не сохраниться.</div>'}
   </div>`;
+  const inst = document.getElementById("home-install");
+  if (inst) inst.addEventListener("click", async () => {
+    if (await promptInstall()) { renderHome(); return; }
+    showInfo("Добавить на главный экран", isIos()
+      ? ["Откройте дневник в Safari.", "Нажмите «Поделиться» — квадрат со стрелкой вверх.", "Выберите «На экран „Домой“» и нажмите «Добавить».", "Дальше открывайте дневник с этой иконки."]
+      : ["Откройте меню браузера (⋮ или ⋯).", "Выберите «Установить приложение» или «Добавить на главный экран».", "Подтвердите установку.", "Дальше открывайте дневник с этой иконки."]);
+  });
   // Скрытый вход для владельца (нужен в установленном приложении, где нет адресной строки):
   // долгое нажатие на заголовок (2 с) или 5 нажатий с паузами не больше 3 с. Доступ по-прежнему проверяет база.
   const title = document.getElementById("home-title");
@@ -559,7 +587,7 @@ function renderForm(sexArg, editId) {
 }
 
 // ------------------------------------------------------------------ история
-function historyHtml(sex, profile, entries, { readOnly, title }) {
+function historyHtml(sex, profile, entries, { readOnly, title, ownerDelete }) {
   const schema = state.schema;
   const sorted = C.sortEntries(entries);
   const last = sorted[sorted.length - 1];
@@ -624,6 +652,7 @@ function historyHtml(sex, profile, entries, { readOnly, title }) {
       ? ` <span class="badge worse">удалено участником ${fmtDate(String(e.deleted_at).slice(0, 10))}</span>` : ""}</div>
       <div class="meta">${fmtDate(e.filled_at)} · ${e.period === "baseline" || day < 0 ? "до начала применения" : day === 0 ? "день начала" : `${day}-й день применения`}${e.data.menstrual_status ? " · " + esc((state.schema.menstrualStatus.find((m) => m.id === e.data.menstrual_status) || {}).label) : ""}${e.data.cycle_day ? `, ${e.data.cycle_day}-й день цикла` : ""}</div>
       ${e.data.notes ? `<div class="meta">Замечания: ${esc(e.data.notes)}</div>` : ""}</div>
+      ${ownerDelete ? `<div class="btns"><button class="btn small danger" data-odel="${e.id}">${icon("trash-2", { color: false })}Удалить</button></div>` : ""}
       ${readOnly ? "" : `<div class="btns"><a class="btn small ghost" href="#/edit/${e.id}">${icon("pencil", { color: false })}Исправить</a>
         <button class="btn small danger" data-del="${e.id}">${icon("trash-2", { color: false })}Удалить</button></div>`}</li>`;
   }).join("");
@@ -813,10 +842,41 @@ function renderParticipant(pid) {
   }
   setTheme(p.sex);
   $app.innerHTML = `<div class="page">${backLink("#/results", "Все результаты")}
-    ${historyHtml(p.sex, p, entries, { readOnly: true, title: `Участник № ${p.id} · ${p.sex === "female" ? "Ж" : "М"}` })}
+    ${historyHtml(p.sex, p, entries, { readOnly: true, ownerDelete: !!api.ownerDeleteEntry, title: `Участник № ${p.id} · ${p.sex === "female" ? "Ж" : "М"}` })}
     ${ownerToolsHtml(p)}</div>`;
   mountHistoryChart(p.sex, p, entries);
   mountOwnerTools(p);
+  mountOwnerDelete(p);
+}
+
+// Владелец: окончательное удаление тестовых анкет и участников.
+function mountOwnerDelete(p) {
+  const afterDelete = async (msg, goList) => {
+    toast(msg);
+    state.ownerData = null;
+    destroyCharts();
+    if (!(await loadOwnerData())) return;
+    const still = state.ownerData.entries.some((e) => e.participant_id === p.id);
+    if (goList || !still) location.hash = "#/results";
+    else renderParticipant(p.id);
+  };
+  $app.querySelector(".page").addEventListener("click", async (ev) => {
+    const btn = ev.target.closest("[data-odel]");
+    if (!btn) return;
+    if (!await askConfirm("Удалить эту анкету окончательно? Она исчезнет из базы, у участника и из статистики. Действие нельзя отменить.")) return;
+    try {
+      await api.ownerDeleteEntry(Number(btn.dataset.odel));
+      await afterDelete("Анкета удалена", false);
+    } catch (e) { toast(e.message, true); }
+  });
+  const all = document.getElementById("own-del-participant");
+  if (all) all.addEventListener("click", async () => {
+    if (!await askConfirm(`Удалить участника № ${p.id} и все его анкеты окончательно? Действие нельзя отменить.`)) return;
+    try {
+      await api.ownerDeleteParticipant(p.id);
+      await afterDelete("Участник удалён", true);
+    } catch (e) { toast(e.message, true); }
+  });
 }
 
 // Инструменты владельца для участника, потерявшего доступ к истории.
@@ -836,6 +896,8 @@ function ownerToolsHtml(p) {
         return `<option value="${x.id}">№ ${x.id} · ${esc(ageLabel(x.age_group))} · начало ${fmtDate(x.start_date)} · ${n} анк.</option>`;
       }).join("")}</select>
       <button class="btn small" id="own-merge">${icon("users", { color: false })}Объединить</button></div>` : '<p class="muted">Нет других участников с таким дневником.</p>'}</div>
+    ${api.ownerDeleteParticipant ? `<div class="field"><span class="label">Тестовые данные</span>
+      <div class="actions"><button class="btn small danger" id="own-del-participant">${icon("trash-2", { color: false })}Удалить участника и все анкеты</button></div></div>` : ""}
     <p class="error" id="own-err" role="alert"></p></section>`;
 }
 
@@ -878,12 +940,6 @@ function renderDashboard() {
   const sexOpts = [["all", "Все"], ["female", "Женщины"], ["male", "Мужчины"]].map(([v, l]) => opt(v, l, fl.sex)).join("");
   const ageOpts = opt("all", "Все", fl.age) + schema.ageGroups.map((a) => opt(a.id, a.label, fl.age)).join("");
   const perOpts = opt("any", "Любая (последняя анкета)", fl.period) + schema.periods.filter((p) => p.day).map((p) => opt(p.id, p.label, fl.period)).join("");
-  const filterSummary = [
-    fl.sex === "all" ? "все" : fl.sex === "female" ? "женщины" : "мужчины",
-    fl.age === "all" ? "любой возраст" : ageLabel(fl.age),
-    fl.period === "any" ? "последняя анкета" : periodOf(fl.period).label,
-    fl.deleted === "exclude" ? "без удалённых" : "",
-  ].filter(Boolean).join(" · ");
   const maxAge = Math.max(1, ...st.ages.map((a) => a.n));
 
   const ageBars = st.ages.map((a) => `<div class="bar-row"><span>${esc(a.label)}</span>
@@ -910,7 +966,6 @@ function renderDashboard() {
         <td class="num">${r.n ? `<span class="small"><span class="badge better">${r.better}%</span> <span class="badge same">${r.same}%</span> <span class="badge worse">${r.worse}%</span></span>` : "—"}</td></tr>`;
     }
     return `<section class="card">${head(diaryIcon(sex), schema.diaries[sex].title + ": исходные и текущие показатели")}
-      <p class="hint">Средние значения у одних и тех же участников (n — число участников с исходной и ${fl.period === "any" ? "последней" : "выбранной"} оценкой). Справа — доля участников с улучшением / без изменений / ухудшением.</p>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Показатель</th><th class="num">n</th><th class="num">Исходно → сейчас</th><th class="num">Изменение</th><th class="num">Участники</th></tr></thead>
       <tbody>${rows}</tbody></table></div></section>`;
   }).join("");
@@ -944,7 +999,7 @@ function renderDashboard() {
       <div class="stat">${icon("file-text", { size: "small" })}<div class="n">${st.entriesCount}</div><div class="l">заполненных дневников${st.deletedCount ? `, из них удалено участниками: ${st.deletedCount}` : ""}</div></div>
     </div>
     <section class="card">
-      <details class="filters-box" ${state.filtersOpen ? "open" : ""}><summary><h2 class="hd-heading">${icon("sliders-horizontal")}<span>Фильтры и экспорт</span>${icon("chevron-right", { color: false, cls: "sum-chev" })}</h2><span class="muted small">${esc(filterSummary)}</span></summary>
+      <details class="filters-box" ${state.filtersOpen ? "open" : ""}><summary><h2 class="hd-heading">${icon("sliders-horizontal")}<span>Фильтры и экспорт</span>${icon("chevron-right", { color: false, cls: "sum-chev" })}</h2></summary>
       <div class="filters">
         <div><label for="fsex">Пол</label><select id="fsex">${sexOpts}</select></div>
         <div><label for="fage">Возраст</label><select id="fage">${ageOpts}</select></div>
@@ -961,13 +1016,12 @@ function renderDashboard() {
     <section class="card">${head(headingIcon("Общая оценка"), "Общая оценка")}<p class="hint">${fl.period === "any" ? "Последняя" : "На выбранном сроке"} оценка каждого участника.</p>${overallBlock}</section>
     ${indTables}
     <section class="card">${head(icon("chart-no-axes-combined"), "Динамика симптомов")}
-      <p class="hint">Среднее изменение относительно исходного уровня у одних и тех же участников. Для симптомов улучшение — ниже нуля, для сексуальной функции — выше нуля. Нажмите на точку, чтобы увидеть срок и число участников.</p>
       <div class="row2"><div class="field"><select id="dyn-item" aria-label="Показатель">${dynOpts}</select></div>
         <div class="field"><select id="dyn-range" aria-label="Период графика">
           <option value="14" ${state.dynRange === "14" ? "selected" : ""}>Первые 14 дней (ежедневно)</option>
           <option value="all" ${state.dynRange === "all" ? "selected" : ""}>Весь срок</option></select></div></div>
       <div class="chart-box"><canvas id="dyn-chart"></canvas></div></section>
-    <section class="card">${head(headingIcon("Нежелательные реакции"), "Частота нежелательных реакций")}<p class="hint">Доля участников, отметивших реакцию хотя бы один раз.</p>${reactBlocks}</section>
+    <section class="card">${head(headingIcon("Нежелательные реакции"), "Частота нежелательных реакций")}${reactBlocks}</section>
     <section class="card"><details class="people"><summary><h2 class="hd-heading">${icon("users")}<span>Индивидуальные истории (${st.total})</span>${icon("chevron-right", { color: false, cls: "sum-chev" })}</h2></summary>
       <p class="hint">Обезличено: показан только порядковый номер участника.</p><ul class="list">${people}</ul></details></section>`
     : '<div class="card empty">Нет данных для выбранных фильтров.</div>'}

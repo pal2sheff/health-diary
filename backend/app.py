@@ -687,6 +687,40 @@ def owner_restore_link(payload: dict = Body(...), x_owner_token: str | None = He
     return {"token": tok}
 
 
+@app.delete("/api/owner/entries/{entry_id}")
+def owner_delete_entry(entry_id: int, x_owner_token: str | None = Header(default=None)):
+    """Окончательно удалить анкету (например, тестовую). Пустой участник удаляется целиком."""
+    require_owner(x_owner_token)
+    with db() as con:
+        row = con.execute("SELECT participant_id FROM entries WHERE id = ?", (entry_id,)).fetchone()
+        if not row:
+            bad("Анкета не найдена", 404)
+        con.execute("DELETE FROM entries WHERE id = ?", (entry_id,))
+        if not con.execute("SELECT 1 FROM entries WHERE participant_id = ?", (row["participant_id"],)).fetchone():
+            _delete_participant(con, row["participant_id"])
+    return {"ok": True}
+
+
+@app.delete("/api/owner/participants/{pid}")
+def owner_delete_participant(pid: int, x_owner_token: str | None = Header(default=None)):
+    """Окончательно удалить участника со всеми анкетами (например, тестового)."""
+    require_owner(x_owner_token)
+    with db() as con:
+        if not _delete_participant(con, pid):
+            bad("Участник не найден", 404)
+    return {"ok": True}
+
+
+def _delete_participant(con: sqlite3.Connection, pid: int) -> bool:
+    row = con.execute("SELECT client_hash FROM participants WHERE id = ?", (pid,)).fetchone()
+    if not row:
+        return False
+    con.execute("DELETE FROM participants WHERE id = ?", (pid,))
+    if not con.execute("SELECT 1 FROM participants WHERE client_hash = ?", (row["client_hash"],)).fetchone():
+        con.execute("DELETE FROM recovery_codes WHERE client_hash = ?", (row["client_hash"],))
+    return True
+
+
 @app.post("/api/owner/merge")
 def owner_merge(payload: dict = Body(...), x_owner_token: str | None = Header(default=None)):
     require_owner(x_owner_token)

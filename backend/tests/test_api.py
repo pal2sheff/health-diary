@@ -208,3 +208,20 @@ def test_one_time_recovery_codes(client):
     assert client.get("/api/me", headers=old).json()["entries"] == []
     assert client.post(f"/api/recovery/{codes[0]}", headers=hdr()).status_code == 400
     assert len(client.post(f"/api/recovery/{codes[1]}", headers=hdr()).json()["entries"]) == 1
+
+
+def test_owner_hard_delete(client):
+    tok = client.post("/api/owner/activate", json={"code": "test-owner-code"}).json()["token"]
+    oh = {"X-Owner-Token": tok}
+    h = hdr()
+    st = client.post("/api/entries", json=female_payload(), headers=h).json()
+    st = client.post("/api/entries", json=female_payload("d1"), headers=h).json()
+    e1, e2 = st["entries"][0]["id"], st["entries"][1]["id"]
+    assert client.delete(f"/api/owner/entries/{e2}").status_code == 403
+    assert client.delete(f"/api/owner/entries/{e2}", headers=oh).json() == {"ok": True}
+    assert len(client.get("/api/me", headers=h).json()["entries"]) == 1
+    assert client.delete(f"/api/owner/entries/{e1}", headers=oh).status_code == 200
+    assert client.get("/api/owner/data", headers=oh).json() == {"participants": [], "entries": []}
+    pid = client.post("/api/entries", json=female_payload(), headers=hdr()).json()["profiles"][0]["id"]
+    assert client.delete(f"/api/owner/participants/{pid}", headers=oh).json() == {"ok": True}
+    assert client.delete(f"/api/owner/participants/{pid}", headers=oh).status_code == 404

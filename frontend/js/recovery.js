@@ -16,7 +16,16 @@ export const personalLink = () => `${baseUrl()}#/restore/${clientId()}`;
 // --------------------------------------------------- установка на экран «Домой»
 let installPrompt = null;
 window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installPrompt = e; });
-const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+export const canPromptInstall = () => !!installPrompt;
+// Системное окно установки (Android, Chrome, Edge). Возвращает false, если браузер его не предлагает.
+export async function promptInstall() {
+  if (!installPrompt) return false;
+  installPrompt.prompt();
+  await installPrompt.userChoice.catch(() => {});
+  installPrompt = null;
+  return true;
+}
+export const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 export const isStandalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 
 // Кнопка установки — только там, где браузер сам предлагает установку (Android, Chrome).
