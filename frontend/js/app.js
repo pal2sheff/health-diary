@@ -233,15 +233,26 @@ function renderHome() {
     </div>` : ""}
     ${storageAvailable() ? "" : '<div class="note warn">Браузер не разрешает сохранять данные (возможно, включён приватный режим). История может не сохраниться.</div>'}
   </div>`;
-  // Скрытый вход для владельца: 5 быстрых нажатий на заголовок открывают ввод кода.
-  // Нужен в установленном приложении, где нет адресной строки. Доступ по-прежнему проверяет база.
-  let taps = 0, tapTimer;
-  document.getElementById("home-title").addEventListener("click", () => {
+  // Скрытый вход для владельца (нужен в установленном приложении, где нет адресной строки):
+  // долгое нажатие на заголовок (2 с) или 5 нажатий с паузами не больше 3 с. Доступ по-прежнему проверяет база.
+  const title = document.getElementById("home-title");
+  let taps = 0, tapTimer, holdTimer;
+  const openOwner = () => { taps = 0; clearTimeout(holdTimer); location.hash = "#/owner"; };
+  title.addEventListener("pointerdown", () => {
+    clearTimeout(holdTimer);
+    holdTimer = setTimeout(openOwner, 2000);
+  });
+  const cancelHold = () => clearTimeout(holdTimer);
+  title.addEventListener("pointerleave", cancelHold);
+  title.addEventListener("pointercancel", cancelHold);
+  title.addEventListener("pointerup", () => {
+    cancelHold();
     taps++;
     clearTimeout(tapTimer);
-    tapTimer = setTimeout(() => (taps = 0), 2500);
-    if (taps >= 5) { taps = 0; location.hash = "#/owner"; }
+    tapTimer = setTimeout(() => (taps = 0), 3000);
+    if (taps >= 5) openOwner();
   });
+  title.addEventListener("contextmenu", (e) => e.preventDefault()); // без системного меню при удержании
   const r = document.getElementById("retry");
   if (r) r.onclick = () => init(true);
 }
