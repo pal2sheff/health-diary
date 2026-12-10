@@ -422,3 +422,5 @@ details.filters-box summary h2 { margin: 0; display: flex; justify-content: spac
 details.filters-box summary h2::after { content: "›"; color: var(--muted); font-size: 1.4rem; line-height: 1; }
 details.filters-box[open] summary h2::after { content: "⌄"; }
 details.filters-box[open] summary { margin-bottom: 14px; }
+button.choice-btn { border: 0; font: inherit; text-align: left; cursor: pointer; width: 100%; }
+button.choice-btn:disabled { opacity: .6; cursor: progress; }

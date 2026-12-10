@@ -42,26 +42,32 @@ export function safetyHtml() {
   </section>`;
 }
 
+// Скачать памятку (используется в «Моей истории» и на главной).
+export async function makeMemo(btn, memoInfo, toast) {
+  if (btn.disabled) return;
+  btn.disabled = true;
+  btn.setAttribute("aria-busy", "true");
+  const label = btn.querySelector(".s") || btn;
+  const before = label.textContent;
+  label.textContent = "Готовим памятку…";
+  try {
+    const { codes } = await api.recoveryNew();
+    const { downloadMemo } = await import("./memo.js");
+    await downloadMemo({ site: baseUrl(), link: personalLink(), codes, ...memoInfo() });
+    toast("Памятка сохранена. Прежние неиспользованные коды больше не действуют.");
+  } catch (e) {
+    toast(e.message || "Не удалось создать памятку", true);
+  } finally {
+    btn.disabled = false;
+    btn.removeAttribute("aria-busy");
+    label.textContent = before;
+  }
+}
+
 export function mountSafety(toast, memoInfo) {
   const root = document.getElementById("safety");
   if (!root) return;
-  root.querySelector("#safe-memo").addEventListener("click", async (ev) => {
-    const btn = ev.target;
-    btn.disabled = true;
-    const label = btn.textContent;
-    btn.textContent = "Готовим памятку…";
-    try {
-      const { codes } = await api.recoveryNew();
-      const { downloadMemo } = await import("./memo.js");
-      await downloadMemo({ site: baseUrl(), link: personalLink(), codes, ...memoInfo() });
-      toast("Памятка сохранена. Прежние неиспользованные коды больше не действуют.");
-    } catch (e) {
-      toast(e.message || "Не удалось создать памятку", true);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = label;
-    }
-  });
+  root.querySelector("#safe-memo").addEventListener("click", (ev) => makeMemo(ev.currentTarget, memoInfo, toast));
   const copy = async () => {
     try { await navigator.clipboard.writeText(personalLink()); toast("Ссылка скопирована"); } catch {
       const el = root.querySelector("#safe-link"); el.select(); toast("Выделите и скопируйте ссылку вручную");
