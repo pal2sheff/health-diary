@@ -77,13 +77,13 @@ function showInfo(title, lines) {
   dlg.querySelector("[data-a]").focus();
 }
 
-function askConfirm(text, okLabel = "Удалить") {
+function askConfirm(text, okLabel = "Удалить", okClass = "danger") {
   return new Promise((resolve) => {
     const dlg = document.createElement("div");
     dlg.className = "modal";
     dlg.innerHTML = `<div class="modal-box" role="alertdialog" aria-modal="true" aria-labelledby="m-t">
       <p id="m-t">${esc(text)}</p>
-      <div class="actions"><button class="btn danger" data-a="ok">${esc(okLabel)}</button>
+      <div class="actions"><button class="btn ${okClass}" data-a="ok">${esc(okLabel)}</button>
       <button class="btn ghost" data-a="no">Отмена</button></div></div>`;
     const done = (v) => { dlg.remove(); document.removeEventListener("keydown", onKey); resolve(v); };
     const onKey = (e) => { if (e.key === "Escape") done(false); };
@@ -220,6 +220,22 @@ function memoInfo() {
 }
 
 // ------------------------------------------------------------------ главная
+// ---------------------------------------------------- выбор дневника
+// После подтверждения на главной остаётся только выбранный дневник. Пока анкеты не сохранены,
+// выбор хранится в браузере и его можно изменить; после сохранения дневник определяется историей.
+const KEY_DIARY = "hd.diarySex";
+const getChosen = () => { try { return localStorage.getItem(KEY_DIARY); } catch { return null; } };
+const setChosen = (sex) => { try { sex ? localStorage.setItem(KEY_DIARY, sex) : localStorage.removeItem(KEY_DIARY); } catch { /* ignore */ } };
+function visibleDiaries() {
+  const all = Object.keys(state.schema.diaries);
+  if (state.owner) return all; // владельцу для проверки доступны оба дневника
+  const saved = state.mine.profiles.map((p) => p.sex);
+  if (saved.length) return all.filter((s) => saved.includes(s));
+  const chosen = getChosen();
+  return all.includes(chosen) ? [chosen] : all;
+}
+const diaryLocked = () => !state.owner && (state.mine.profiles.length > 0 || !!getChosen());
+
 function renderHome() {
   setTabs("fill");
   setTheme(null);
@@ -231,7 +247,7 @@ function renderHome() {
       ? `${n} ${plural(n, "анкета", "анкеты", "анкет")} · ${fmtDuration(C.daysBetween(p.start_date, todayIso())).replace(/ \(.*\)$/, "")}`
       : "Начать дневник";
     return `<a class="choice-btn ${sex}" href="#/fill/${sex}">${diaryIcon(sex, { size: "hero", cls: "ico" })}
-      <span><span class="t">${esc(d.title)}</span><span class="s">${esc(d.subtitle)}</span>
+      <span><span class="t">${esc(d.title)}</span>
       <span class="st">${esc(status)}</span></span></a>`;
   };
   const hasHistory = state.mine.entries.length > 0;
@@ -240,7 +256,8 @@ function renderHome() {
       <h1 id="home-title">Дневник здоровья</h1>
     </section>
     ${state.loadError ? `<div class="note warn">${esc(state.loadError)} <button class="btn small ghost" id="retry">Повторить</button></div>` : ""}
-    <div class="choice">${btn("female")}${btn("male")}</div>
+    ${(() => { const vis = visibleDiaries(); return `<div class="choice${vis.length === 1 ? " single" : ""}">${vis.map(btn).join("")}</div>`; })()}
+    ${!state.owner && !state.mine.profiles.length && getChosen() ? '<p class="center small"><button type="button" class="linklike" id="change-diary">Выбрать другой дневник</button></p>' : ""}
     ${hasHistory ? `<div class="choice">
       <a class="choice-btn plain row-card" href="#/history">${icon("chart-no-axes-combined", { size: "tile" })}
         <span class="rc-text"><span class="t">Моя история</span><span class="s">Динамика показателей</span></span>
@@ -253,6 +270,18 @@ function renderHome() {
     </div>`}
     ${storageAvailable() ? "" : '<div class="note warn">Браузер не разрешает сохранять данные (возможно, включён приватный режим). История может не сохраниться.</div>'}
   </div>`;
+  // первый выбор дневника — с подтверждением
+  $app.querySelectorAll(".choice-btn.female, .choice-btn.male").forEach((a) => a.addEventListener("click", async (ev) => {
+    if (diaryLocked()) return;
+    ev.preventDefault();
+    const sex = a.classList.contains("female") ? "female" : "male";
+    const ok = await askConfirm(`Вы выбрали «${state.schema.diaries[sex].title}». Подтвердите выбор: после этого на главном экране останется только этот дневник.`, "Подтвердить", "");
+    if (!ok) return;
+    setChosen(sex);
+    location.hash = `#/fill/${sex}`;
+  }));
+  const change = document.getElementById("change-diary");
+  if (change) change.addEventListener("click", () => { setChosen(null); renderHome(); });
   const inst = document.getElementById("home-install");
   if (inst) inst.addEventListener("click", async () => {
     if (await promptInstall()) { renderHome(); return; }
@@ -327,6 +356,8 @@ function renderForm(sexArg, editId) {
     }
     sex = entry.sex;
   }
+  if (!entry && !visibleDiaries().includes(sex)) { location.replace("#/"); return; }
+  if (!entry && !diaryLocked() && !state.owner) setChosen(sex); // прямой переход в анкету = выбор дневника
   setTabs(entry ? "history" : "fill");
   setTheme(sex);
   document.body.classList.add("form-mode"); // в анкете панель вкладок не нужна и мешает клавиатуре
@@ -762,6 +793,7 @@ function renderMyHistory(sexArg) {
       } else if (all && await askConfirm("Удалить всю историю этого дневника с этого устройства? Анкеты сохранятся у исследователя в обезличенном виде.")) {
         const res = await api.removeAll(sex);
         state.mine = { profiles: res.profiles, entries: res.entries };
+        if (!res.profiles.length) setChosen(null);
         toast("История удалена");
       }
     } catch (e) {

@@ -585,3 +585,7 @@ details.people summary h2 { display: flex; }
 .modal-box h2 { margin-bottom: 10px; }
 .steps { margin: 0; padding-left: 1.3em; color: var(--text); display: grid; gap: 8px; }
 .steps li::marker { color: var(--muted); font-weight: 600; }
+.choice.single { grid-template-columns: 1fr; }
+.choice.single .choice-btn { min-height: 132px; }
+.linklike { background: none; border: 0; color: var(--muted); font: inherit; text-decoration: underline; cursor: pointer; padding: 8px; min-height: 44px; }
+.modal-box .btn:not(.danger):not(.ghost) { background: var(--accent); }
