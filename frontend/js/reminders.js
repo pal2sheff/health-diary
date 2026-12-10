@@ -1,6 +1,8 @@
 // Напоминания участникам: push-уведомления (рабочая версия на Supabase) и файл календаря (везде).
 import { api, todayIso } from "./storage.js";
 import { daysBetween } from "./calc.js";
+import { icon } from "./icon-map.js";
+const I = (name) => icon(name, { color: false });
 
 const KEY_HOUR = "hd.reminderHour";
 const pushSupported = () =>
@@ -107,11 +109,11 @@ const hourOptions = (sel) => Array.from({ length: 16 }, (_, i) => i + 7)
   .map((h) => `<option value="${h}" ${h === sel ? "selected" : ""}>${String(h).padStart(2, "0")}:00</option>`).join("");
 
 export function remindersHtml() {
-  return `<section class="card" id="reminders"><h2>Напоминания</h2>
+  return `<section class="card" id="reminders"><h2 class="hd-heading">${icon("bell")}<span>Напоминания</span></h2>
     <div class="field"><label for="rem-hour">Время напоминания</label>
       <select id="rem-hour">${hourOptions(savedHour())}</select></div>
     <div id="rem-push"></div>
-    <div class="actions"><button class="btn ghost" id="rem-ics">Добавить в календарь телефона</button></div>
+    <div class="actions"><button class="btn ghost" id="rem-ics">${I("calendar-plus")}Добавить в календарь телефона</button></div>
     <p class="error" id="rem-err" role="alert"></p>
   </section>`;
 }
@@ -149,18 +151,19 @@ export async function mountReminders(profile, sex, toast) {
     if (status.subscribed && Number.isInteger(status.hour)) $hour.value = String(status.hour);
     $push.innerHTML = status.subscribed
       ? `<p class="badge better">Уведомления включены, ${String(status.hour).padStart(2, "0")}:00</p>
-         <div class="actions"><button class="btn small" id="rem-on">Сохранить время</button>
-         <button class="btn small danger" id="rem-off">Отключить уведомления</button></div>`
-      : `<div class="actions"><button class="btn" id="rem-on">Включить уведомления</button></div>`;
+         <div class="actions"><button class="btn small" id="rem-on">${I("circle-check")}Сохранить время</button>
+         <button class="btn small danger" id="rem-off">${I("x")}Отключить уведомления</button></div>`
+      : `<div class="actions"><button class="btn" id="rem-on">${I("bell")}Включить уведомления</button></div>`;
     $push.querySelector("#rem-on").addEventListener("click", async (ev) => {
       $err.textContent = "";
-      ev.target.disabled = true;
+      const btn = ev.currentTarget;
+      btn.disabled = true;
       try {
         saveHour(Number($hour.value));
         await enablePush(Number($hour.value));
         toast("Напоминания включены");
         await render();
-      } catch (e) { fail(e); ev.target.disabled = false; }
+      } catch (e) { fail(e); btn.disabled = false; }
     });
     const off = $push.querySelector("#rem-off");
     if (off) off.addEventListener("click", async () => {

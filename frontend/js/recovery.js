@@ -1,6 +1,8 @@
 // Защита истории от потери: личная ссылка и код восстановления, установка на экран «Домой»,
 // восстановление по коду и по одноразовой ссылке владельца.
 import { api, clientId, setClientId, isCode, normalizeCode } from "./storage.js";
+import { icon } from "./icon-map.js";
+const I = (name) => icon(name, { color: false });
 
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
@@ -20,18 +22,18 @@ export const isStandalone = () => window.matchMedia("(display-mode: standalone)"
 // Кнопка установки — только там, где браузер сам предлагает установку (Android, Chrome).
 function installHtml() {
   if (isStandalone() || !installPrompt) return "";
-  return '<div class="actions"><button class="btn small ghost" id="install">Установить на экран «Домой»</button></div>';
+  return '<div class="actions"><button class="btn small ghost" id="install">${I("smartphone")}<span class="btn-text">Установить на экран «Домой»</span></button></div>';
 }
 
 // --------------------------------------------------- блок в «Моей истории»
 export function safetyHtml() {
   if (!api.recoveryAvailable) return "";
-  return `<section class="card" id="safety"><h2>Не потеряйте историю</h2>
+  return `<section class="card" id="safety"><h2 class="hd-heading">${icon("key-round")}<span>Не потеряйте историю</span></h2>
     <p class="muted">Личная ссылка и PDF с QR-кодом для восстановления (сохраните)</p>
     <input type="text" id="safe-link" readonly value="${esc(personalLink())}" aria-label="Личная ссылка">
-    <div class="actions"><button class="btn small" id="safe-copy">Скопировать ссылку</button>
-      ${navigator.share ? '<button class="btn small ghost" id="safe-share">Отправить себе</button>' : ""}
-      <button class="btn small" id="safe-memo">Скачать памятку (PDF)</button></div>
+    <div class="actions"><button class="btn small" id="safe-copy">${I("copy")}<span class="btn-text">Скопировать ссылку</span></button>
+      ${navigator.share ? '<button class="btn small ghost" id="safe-share">${I("link")}<span class="btn-text">Отправить себе</span></button>' : ""}
+      <button class="btn small" id="safe-memo">${I("file-text")}<span class="btn-text">Скачать памятку (PDF)</span></button></div>
     ${installHtml()}
   </section>`;
 }
@@ -41,7 +43,7 @@ export async function makeMemo(btn, memoInfo, toast) {
   if (btn.disabled) return;
   btn.disabled = true;
   btn.setAttribute("aria-busy", "true");
-  const label = btn.querySelector(".s") || btn;
+  const label = btn.querySelector(".s, .btn-text") || btn;
   const before = label.textContent;
   label.textContent = "Готовим памятку…";
   try {
@@ -92,7 +94,7 @@ export async function renderRestoreByCode($app, codeArg, ctx) {
     $app.innerHTML = '<div class="page empty">В демо-версии восстановление недоступно: данные хранятся только в этом браузере.</div>';
     return;
   }
-  const show = (inner) => { $app.innerHTML = `<div class="page"><section class="card"><h1>Восстановление истории</h1>${inner}</section></div>`; };
+  const show = (inner) => { $app.innerHTML = `<div class="page"><section class="card"><h1 class="hd-heading">${icon("key-round", { size: "tile" })}<span>Восстановление истории</span></h1>${inner}</section></div>`; };
   const code = normalizeCode(codeArg);
   const oneTime = normalizeOneTime(codeArg);
   if (oneTime) return restoreByOneTime($app, oneTime, ctx, show);
@@ -168,7 +170,7 @@ async function restoreByOneTime($app, code, ctx, show) {
 
 // #/r/ТОКЕН — одноразовая ссылка от владельца
 export async function renderRestoreByLink($app, token, ctx) {
-  const show = (inner) => { $app.innerHTML = `<div class="page"><section class="card"><h1>Восстановление истории</h1>${inner}</section></div>`; };
+  const show = (inner) => { $app.innerHTML = `<div class="page"><section class="card"><h1 class="hd-heading">${icon("key-round", { size: "tile" })}<span>Восстановление истории</span></h1>${inner}</section></div>`; };
   if (!api.recoveryAvailable || !token) { show("<p>Ссылка недействительна.</p>"); return; }
   show('<p class="muted">Проверка ссылки…</p>');
   let info;

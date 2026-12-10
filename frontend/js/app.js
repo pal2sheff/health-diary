@@ -2,6 +2,7 @@ import { api, DEMO, clientId, storageAvailable, todayIso, requestPersistentStora
 import * as C from "./calc.js";
 import { buildRows, downloadCsv, downloadXlsx } from "./export.js";
 import { remindersHtml, mountReminders } from "./reminders.js";
+import { icon, itemIcon, sectionIcon, headingIcon, reactionIcon, diaryIcon } from "./icon-map.js";
 import { safetyHtml, mountSafety, renderRestoreByCode, renderRestoreByLink, upgradeClientId } from "./recovery.js";
 
 const $app = document.getElementById("app");
@@ -148,14 +149,14 @@ const restoreCtx = () => ({
   titles: Object.fromEntries(Object.entries(state.schema.diaries).map(([k, d]) => [k, d.title])),
 });
 
-const SECTION_ICON = {
-  symptoms: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c.6 3.2 5 5.6 5 11a5 5 0 0 1-10 0c0-2.6 1.3-4 2.4-5.3.2 1.8 1 2.8 2 3.3-.6-3.2.1-6.1.6-9Z"/></svg>',
-  urinary: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5S5.5 10 5.5 14.5a6.5 6.5 0 0 0 13 0C18.5 10 12 2.5 12 2.5Z"/></svg>',
-  hemorrhoids: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 4.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9Z"/></svg>',
-  sexual: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-8.5-5.2-8.5-11.2A4.8 4.8 0 0 1 12 6.6a4.8 4.8 0 0 1 8.5 3.2C20.5 15.8 12 21 12 21Z"/></svg>',
-};
 
-function sparkSvg(values, maxV) {
+// Заголовок раздела с готовой иконкой пакета (только доверенные ключи).
+const head = (iconHtml, title, tag = "h2", cls = "") =>
+  `<${tag} class="hd-heading${cls ? " " + cls : ""}">${iconHtml}<span>${esc(title)}</span></${tag}>`;
+const backLink = (href, label) =>
+  `<a href="${href}" class="back" aria-label="${esc(label)}">${icon("chevron-left", { color: false })}</a>`;
+
+function sparkSvg(values, maxV, status) {
   const v = values.slice(-8);
   const W = 104, H = 62, bw = 7, gap = (W - bw * 8) / 7;
   const x0 = W - v.length * bw - (v.length - 1) * gap;
@@ -163,7 +164,7 @@ function sparkSvg(values, maxV) {
     const h = Math.max(4, (val / maxV) * (H - 4));
     const last = i === v.length - 1;
     return `<rect x="${(x0 + i * (bw + gap)).toFixed(1)}" y="${(H - h).toFixed(1)}" width="${bw}" height="${h.toFixed(1)}" rx="3.5"
-      fill="${last ? "var(--accent)" : "#48484a"}"/>`;
+      class="${last ? "last " + (status || "none") : ""}"/>`;
   }).join("");
   return `<svg class="m-spark" viewBox="0 0 ${W} ${H}" aria-hidden="true">${bars}</svg>`;
 }
@@ -206,10 +207,6 @@ function memoInfo() {
 function renderHome() {
   setTabs("fill");
   setTheme(null);
-  const ICONS = {
-    female: '<svg class="ico" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" aria-hidden="true"><circle cx="24" cy="18" r="11"/><path d="M24 29v15M17 37.5h14"/></svg>',
-    male: '<svg class="ico" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="20" cy="28" r="11"/><path d="M28 20 41 7M31 7h10v10"/></svg>',
-  };
   const btn = (sex) => {
     const d = state.schema.diaries[sex];
     const p = profileOf(sex);
@@ -217,7 +214,7 @@ function renderHome() {
     const status = p
       ? `${n} ${plural(n, "анкета", "анкеты", "анкет")} · ${fmtDuration(C.daysBetween(p.start_date, todayIso())).replace(/ \(.*\)$/, "")}`
       : "Начать дневник";
-    return `<a class="choice-btn ${sex}" href="#/fill/${sex}">${ICONS[sex]}
+    return `<a class="choice-btn ${sex}" href="#/fill/${sex}">${diaryIcon(sex, { size: "hero", cls: "ico" })}
       <span><span class="t">${esc(d.title)}</span><span class="s">${esc(d.subtitle)}</span>
       <span class="st">${esc(status)}</span></span></a>`;
   };
@@ -230,8 +227,9 @@ function renderHome() {
     <h2 class="section-title">Дневники</h2>
     <div class="choice">${btn("female")}${btn("male")}</div>
     ${hasHistory ? `<div class="choice">
-      <a class="choice-btn plain" href="#/history"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.5 20.5V14h3.6v6.5Zm6.7 0V9h3.6v11.5Zm6.7 0V3.5h3.6v17Z"/></svg>
-        <span><span class="t">Моя история</span><span class="s">Динамика показателей</span></span></a>
+      <a class="choice-btn plain row-card" href="#/history">${icon("chart-no-axes-combined", { size: "tile" })}
+        <span class="rc-text"><span class="t">Моя история</span><span class="s">Динамика показателей</span></span>
+        ${icon("chevron-right", { color: false, cls: "rc-chev" })}</a>
     </div>` : ""}
     ${storageAvailable() ? "" : '<div class="note warn">Браузер не разрешает сохранять данные (возможно, включён приватный режим). История может не сохраниться.</div>'}
   </div>`;
@@ -331,7 +329,7 @@ function renderForm(sexArg, editId) {
     const isNa = f.na.has(s.id);
     const items = s.items.map((it) => (it.type === "scale" ? scaleHtml(it, f.values[it.id]) : countHtml(it, f.values[it.id]))).join("");
     return `<section class="card">
-      <h2>${esc(s.title)}</h2>
+      ${head(sectionIcon(s.id, { size: "tile" }), s.title)}
       ${s.na ? `<label class="check na"><input type="checkbox" data-na="${s.id}" ${isNa ? "checked" : ""}><span>${esc(s.na)}</span></label>` : ""}
       <div data-section="${s.id}" class="${isNa ? "disabled-block" : ""}">${items}</div>
     </section>`;
@@ -344,14 +342,14 @@ function renderForm(sexArg, editId) {
     `<button type="button" class="chip" data-ov="${o.id}" aria-pressed="${f.overall === o.id}">${esc(o.label)}</button>`).join("");
 
   $app.innerHTML = `<div class="page">
-    <a href="${entry ? "#/history/" + sex : "#/"}" class="back" aria-label="Назад">‹</a>
+    ${backLink(entry ? "#/history/" + sex : "#/", "Назад")}
     <h1>${esc(diary.title)}</h1>
     ${entry ? `<p class="muted">Исправление записи от ${fmtDate(entry.filled_at)}.</p>` : ""}
     <form id="form" novalidate>
-      <section class="card"><h2>Исходные данные</h2>${profileBlock}</section>
+      <section class="card">${head(headingIcon("Исходные данные", { size: "tile" }), "Исходные данные")}${profileBlock}</section>
 
       <section class="card">
-        <h2>Период заполнения</h2>
+        ${head(headingIcon("Период заполнения", { size: "tile" }), "Период заполнения")}
         <div class="kv">
           <span>Дата заполнения: <b>${fmtDate(filledAt)}</b></span>
           <span>Продолжительность применения: <b id="dur"></b></span>
@@ -362,7 +360,7 @@ function renderForm(sexArg, editId) {
         </div>
       </section>
 
-      ${sex === "female" ? `<section class="card"><h2>Менструальный цикл</h2>
+      ${sex === "female" ? `<section class="card">${head(headingIcon("Менструальный цикл", { size: "tile" }), "Менструальный цикл")}
         <div class="field"><span class="label">Менструальный статус</span><div class="chips">${msChips}</div></div>
         <div class="field" id="cday-wrap"><label for="cday">День текущего менструального цикла</label>
           <input type="number" inputmode="numeric" id="cday" min="1" max="90" value="${d.cycle_day ?? ""}"></div>
@@ -371,30 +369,30 @@ function renderForm(sexArg, editId) {
       ${sectionsHtml}
 
       <section class="card" data-follow>
-        <h2>Переносимость</h2>
+        ${head(headingIcon("Переносимость", { size: "tile" }), "Переносимость")}
         <div class="field"><label for="supp" id="supp-label">Количество использованных свечей</label>
           <input type="number" inputmode="numeric" id="supp" min="0" max="50" value="${d.supp_count ?? ""}"></div>
-        ${tol.bloodPressure ? `<div class="field"><span class="label">Артериальное давление, если измерялось</span>
+        ${tol.bloodPressure ? `<div class="field"><span class="label hd-heading">${headingIcon("Артериальное давление", { size: "small" })}<span>Артериальное давление, если измерялось</span></span>
           <div class="bp"><input type="number" inputmode="numeric" id="bps" min="60" max="260" placeholder="верхнее" aria-label="Систолическое" value="${d.bp_sys ?? ""}">
           <span>/</span><input type="number" inputmode="numeric" id="bpd" min="30" max="160" placeholder="нижнее" aria-label="Диастолическое" value="${d.bp_dia ?? ""}">
           <span class="muted small">мм рт. ст.</span></div></div>` : ""}
-        <div class="field"><span class="label">Отметьте, если наблюдалось</span>${reactionsHtml}</div>
+        <div class="field"><span class="label hd-heading">${headingIcon("Нежелательные реакции", { size: "small" })}<span>Отметьте, если наблюдалось</span></span>${reactionsHtml}</div>
         <div class="field"><label for="other">Другие нежелательные реакции</label>
           <input type="text" id="other" maxlength="500" placeholder="Если были — кратко опишите" value="${esc(d.other_reactions || "")}"></div>
       </section>
 
       <section class="card" data-follow>
-        <h2>Общая оценка</h2>
+        ${head(headingIcon("Общая оценка", { size: "tile" }), "Общая оценка")}
         <div class="radio-list">${overallHtml}</div>
       </section>
 
       <section class="card">
-        <h2>Дополнительные замечания</h2>
+        ${head(headingIcon("Дополнительные замечания", { size: "tile" }), "Дополнительные замечания")}
         <textarea id="notes" maxlength="1000">${esc(d.notes || "")}</textarea>
       </section>
 
       <p id="err" class="error" role="alert"></p>
-      <div class="actions"><button type="submit" class="btn wide" id="save">${entry ? "Сохранить исправления" : "Сохранить"}</button></div>
+      <div class="actions"><button type="submit" class="btn wide" id="save">${icon("circle-check", { color: false })}${entry ? "Сохранить исправления" : "Сохранить"}</button></div>
     </form>
   </div>`;
 
@@ -559,19 +557,22 @@ function historyHtml(sex, profile, entries, { readOnly, title }) {
       const lastE = vals[vals.length - 1];
       const maxV = it.type === "scale" ? 10 : Math.max(1, ...vals.map((e) => C.valueOf(e, it)));
       const unit = it.type === "scale" ? "из 10" : esc(it.unit || "");
-      const delta = p && p.ref && p.cur
-        ? `<span class="badge ${p.status}">${fmtDelta(p.delta)} · ${STATUS_WORD[p.status]}</span>`
-        : `<span class="badge none">${p && p.ref && !p.cur ? "исходное значение" : "нет исходного значения"}</span>`;
+      const hasPair = p && p.ref && p.cur;
+      const trend = hasPair ? icon(p.delta > 0 ? "trending-up" : p.delta < 0 ? "trending-down" : "minus", { size: "small", color: false }) : "";
+      const delta = hasPair
+        ? `<span class="m-status ${p.status}">${trend}${fmtDelta(p.delta)} · ${STATUS_WORD[p.status]}</span>`
+        : `<span class="m-status none">${p && p.ref && !p.cur ? "исходное значение" : "нет исходного значения"}</span>`;
       return `<button type="button" class="metric" data-metric="${it.id}">
-        <div class="m-head"><span class="m-title">${SECTION_ICON[sec.id] || SECTION_ICON.symptoms}${esc(it.label)}</span>
-          <span class="m-time">${esc(whenLabel(lastE))}</span></div>
+        <div class="m-head">${itemIcon(it.id, { size: "small" })}<span class="m-title">${esc(it.label)}</span>
+          <span class="m-time">${esc(whenLabel(lastE))}</span>${icon("chevron-right", { size: "small", color: false, cls: "m-chev" })}</div>
         <div class="m-body"><div class="m-cap">${vals.length > 1 ? "Сейчас" : "Исходно"}</div>
           <div class="m-val">${fmtNum(C.valueOf(lastE, it))}<small>${unit}</small></div>
-          <div class="m-delta">${delta}</div></div>
-        ${sparkSvg(vals.map((e) => C.valueOf(e, it)), maxV)}
+          <div class="m-delta">${delta}</div>
+          ${hasPair ? `<div class="m-ref">Исходно: ${fmtNum(p.ref.value)}</div>` : ""}</div>
+        ${sparkSvg(vals.map((e) => C.valueOf(e, it)), maxV, hasPair ? p.status : "")}
       </button>`;
     }).join("");
-    if (cards) metrics += `<h2 class="section-title">${esc(sec.title)}</h2><div class="metric-grid">${cards}</div>`;
+    if (cards) metrics += `${head(sectionIcon(sec.id), sec.title, "h2", "section-title")}<div class="metric-grid">${cards}</div>`;
   }
 
   const chartItems = items.filter((it) => sorted.some((e) => C.valueOf(e, it) !== undefined));
@@ -603,13 +604,13 @@ function historyHtml(sex, profile, entries, { readOnly, title }) {
       ? ` <span class="badge worse">удалено участником ${fmtDate(String(e.deleted_at).slice(0, 10))}</span>` : ""}</div>
       <div class="meta">${fmtDate(e.filled_at)} · ${e.period === "baseline" || day < 0 ? "до начала применения" : day === 0 ? "день начала" : `${day}-й день применения`}${e.data.menstrual_status ? " · " + esc((state.schema.menstrualStatus.find((m) => m.id === e.data.menstrual_status) || {}).label) : ""}${e.data.cycle_day ? `, ${e.data.cycle_day}-й день цикла` : ""}</div>
       ${e.data.notes ? `<div class="meta">Замечания: ${esc(e.data.notes)}</div>` : ""}</div>
-      ${readOnly ? "" : `<div class="btns"><a class="btn small ghost" href="#/edit/${e.id}">Исправить</a>
-        <button class="btn small danger" data-del="${e.id}">Удалить</button></div>`}</li>`;
+      ${readOnly ? "" : `<div class="btns"><a class="btn small ghost" href="#/edit/${e.id}">${icon("pencil", { color: false })}Исправить</a>
+        <button class="btn small danger" data-del="${e.id}">${icon("trash-2", { color: false })}Удалить</button></div>`}</li>`;
   }).join("");
 
   return `
     <section class="card">
-      <div class="card-head"><h2>${esc(title)}</h2>${readOnly ? "" : `<a class="btn small" href="#/fill/${sex}">Заполнить анкету</a>`}</div>
+      <div class="card-head">${head(diaryIcon(sex), title)}${readOnly ? "" : `<a class="btn small" href="#/fill/${sex}">${icon("clipboard-pen-line", { color: false })}Заполнить анкету</a>`}</div>
       <div class="kv">
         <span>Возраст: <b>${esc(ageLabel(profile.age_group))}</b></span>
         <span>Начало применения: <b>${fmtDate(profile.start_date)}</b></span>
@@ -625,19 +626,19 @@ function historyHtml(sex, profile, entries, { readOnly, title }) {
       ${metrics}` : ""}
 
     <section class="card" id="dyn-card">
-      <h2>Динамика</h2>
+      ${head(icon("chart-no-axes-combined"), "Динамика")}
       ${chartItems.length ? `<div class="field"><select id="chart-item" aria-label="Показатель">${chartOpts}</select></div>
         <div class="chart-box"><canvas id="chart" aria-label="График динамики"></canvas></div>`
         : '<p class="muted">Пока нет заполненных оценок.</p>'}
     </section>
 
-    <section class="card"><h2>Общая субъективная оценка</h2>
+    <section class="card">${head(headingIcon("Общая оценка"), "Общая субъективная оценка")}
       ${overallRows ? `<ul class="list">${overallRows}</ul>` : '<p class="muted">Оценка появится после первой анкеты на фоне применения.</p>'}</section>
 
-    <section class="card"><h2>Нежелательные реакции</h2>
+    <section class="card">${head(headingIcon("Нежелательные реакции"), "Нежелательные реакции")}
       ${tolRows ? `<ul class="list">${tolRows}</ul>` : '<p class="muted">Нет анкет на фоне применения.</p>'}</section>
 
-    <section class="card"><h2>Все записи</h2><ul class="list">${entryRows}</ul></section>`;
+    <section class="card">${head(icon("file-text"), "Все записи")}<ul class="list">${entryRows}</ul></section>`;
 }
 
 function mountHistoryChart(sex, profile, entries) {
@@ -676,7 +677,7 @@ function renderMyHistory(sexArg) {
   const profiles = state.mine.profiles;
   if (!profiles.length) {
     setTheme(null);
-    $app.innerHTML = `<div class="page"><a href="#/" class="back" aria-label="Назад">‹</a><h1>Моя история</h1>
+    $app.innerHTML = `<div class="page">${backLink("#/", "Назад")}<h1>Моя история</h1>
       ${state.loadError ? `<div class="note warn">${esc(state.loadError)}</div>` : ""}
       <div class="card empty">История пока пуста.<br><br><a class="btn" href="#/">Заполнить дневник</a>
         ${api.recoveryAvailable ? '<br><br><a href="#/restore">Восстановить историю по коду из памятки</a>' : ""}</div>
@@ -690,11 +691,11 @@ function renderMyHistory(sexArg) {
   const seg = profiles.length > 1
     ? `<div class="seg">${profiles.map((p) => `<a href="#/history/${p.sex}" class="${p.sex === sex ? "on" : ""}">${esc(state.schema.diaries[p.sex].title)}</a>`).join("")}</div>`
     : "";
-  $app.innerHTML = `<div class="page"><a href="#/" class="back" aria-label="Назад">‹</a><h1>Моя история</h1>${seg}
+  $app.innerHTML = `<div class="page">${backLink("#/", "Назад")}<h1>Моя история</h1>${seg}
     ${historyHtml(sex, profile, entries, { readOnly: false, title: state.schema.diaries[sex].title })
       .replace("</section>", "</section>" + safetyHtml() + remindersHtml())}
     <div class="note">История привязана к этому браузеру. При очистке данных браузера или смене устройства доступ к ней может быть потерян.</div>
-    <div class="actions"><button class="btn danger" id="del-all">Удалить историю этого дневника</button></div>
+    <div class="actions"><button class="btn danger" id="del-all">${icon("trash-2", { color: false })}Удалить историю этого дневника</button></div>
   </div>`;
   mountHistoryChart(sex, profile, entries);
   mountSafety(toast, memoInfo);
@@ -730,7 +731,7 @@ function renderOwnerActivate() {
   setTabs(null);
   setTheme(null);
   $app.innerHTML = `<div class="page"><section class="card">
-    <h1>Режим владельца</h1>
+    ${head(icon("key-round", { size: "tile" }), "Режим владельца", "h1")}
     ${state.owner
       ? `<p>Режим владельца уже активирован на этом устройстве.</p><a class="btn" href="#/results">Открыть «Все результаты»</a>`
       : `<p class="muted">Введите код активации один раз — после этого устройство будет распознаваться автоматически.</p>
@@ -791,7 +792,7 @@ function renderParticipant(pid) {
     return;
   }
   setTheme(p.sex);
-  $app.innerHTML = `<div class="page"><a href="#/results" class="back" aria-label="Все результаты">‹</a>
+  $app.innerHTML = `<div class="page">${backLink("#/results", "Все результаты")}
     ${historyHtml(p.sex, p, entries, { readOnly: true, title: `Участник № ${p.id} · ${p.sex === "female" ? "Ж" : "М"}` })}
     ${ownerToolsHtml(p)}</div>`;
   mountHistoryChart(p.sex, p, entries);
@@ -803,10 +804,10 @@ function ownerToolsHtml(p) {
   if (!api.recoveryAvailable) return "";
   const others = state.ownerData.participants.filter((x) => x.sex === p.sex && x.id !== p.id &&
     state.ownerData.entries.some((e) => e.participant_id === x.id));
-  return `<section class="card"><h2>Если участник потерял доступ к истории</h2>
+  return `<section class="card">${head(icon("key-round"), "Если участник потерял доступ к истории")}
     <div class="field"><span class="label">Ссылка восстановления</span>
       <p class="hint">Отправьте участнику: открыв её на своём телефоне, он вернёт историю. Ссылка одноразовая и действует 14 дней. Если участник уже начал заново под новым номером, записи объединятся.</p>
-      <div class="actions"><button class="btn small" id="own-link">Создать ссылку</button></div>
+      <div class="actions"><button class="btn small" id="own-link">${icon("link", { color: false })}Создать ссылку</button></div>
       <div id="own-link-out"></div></div>
     <div class="field"><span class="label">Объединить с другим участником</span>
       <p class="hint">Если это один и тот же человек под двумя номерами. Анкеты перенесутся в запись с меньшим номером, доступ останется у телефона, с которого заполняли последним.</p>
@@ -814,7 +815,7 @@ function ownerToolsHtml(p) {
         const n = state.ownerData.entries.filter((e) => e.participant_id === x.id).length;
         return `<option value="${x.id}">№ ${x.id} · ${esc(ageLabel(x.age_group))} · начало ${fmtDate(x.start_date)} · ${n} анк.</option>`;
       }).join("")}</select>
-      <button class="btn small" id="own-merge">Объединить</button></div>` : '<p class="muted">Нет других участников с таким дневником.</p>'}</div>
+      <button class="btn small" id="own-merge">${icon("users", { color: false })}Объединить</button></div>` : '<p class="muted">Нет других участников с таким дневником.</p>'}</div>
     <p class="error" id="own-err" role="alert"></p></section>`;
 }
 
@@ -888,7 +889,7 @@ function renderDashboard() {
         <td class="num">${r.n ? `<span class="badge ${r.status}">${fmtDelta(r.delta)}</span>` : "—"}</td>
         <td class="num">${r.n ? `<span class="small"><span class="badge better">${r.better}%</span> <span class="badge same">${r.same}%</span> <span class="badge worse">${r.worse}%</span></span>` : "—"}</td></tr>`;
     }
-    return `<section class="card"><h2>${esc(schema.diaries[sex].title)}: исходные и текущие показатели</h2>
+    return `<section class="card">${head(diaryIcon(sex), schema.diaries[sex].title + ": исходные и текущие показатели")}
       <p class="hint">Средние значения у одних и тех же участников (n — число участников с исходной и ${fl.period === "any" ? "последней" : "выбранной"} оценкой). Справа — доля участников с улучшением / без изменений / ухудшением.</p>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Показатель</th><th class="num">n</th><th class="num">Исходно → сейчас</th><th class="num">Изменение</th><th class="num">Участники</th></tr></thead>
       <tbody>${rows}</tbody></table></div></section>`;
@@ -900,8 +901,8 @@ function renderDashboard() {
 
   const reactBlocks = ["female", "male"].filter((s) => st.reactions[s]).map((sex) => {
     const rb = st.reactions[sex];
-    return `<h3>${esc(schema.diaries[sex].title)} <span class="muted small">(участников с анкетами на фоне применения: ${rb.base})</span></h3>
-      <div class="bars">${rb.list.map((r) => `<div class="bar-row"><span>${esc(r.label)}</span><div class="bar"><i class="worse" data-w="${r.pct}"></i></div><span class="num">${r.pct}%</span></div>`).join("")}</div>`;
+    return `<h3 class="hd-heading">${diaryIcon(sex, { size: "small" })}<span>${esc(schema.diaries[sex].title)}</span> <span class="muted small">(участников с анкетами на фоне применения: ${rb.base})</span></h3>
+      <div class="bars">${rb.list.map((r) => `<div class="bar-row"><span class="bar-label">${reactionIcon(r.id, { size: "small" })}<span>${esc(r.label)}</span></span><div class="bar"><i class="worse" data-w="${r.pct}"></i></div><span class="num">${r.pct}%</span></div>`).join("")}</div>`;
   }).join('<div class="field"></div>');
 
   const people = st.participants.map((p) => {
@@ -911,19 +912,19 @@ function renderDashboard() {
     return `<li><div><b>Участник № ${p.id}</b> <span class="meta">· ${p.sex === "female" ? "Ж" : "М"} · ${esc(ageLabel(p.age_group))}</span>
       ${p.deleted_at ? '<span class="badge worse">удалил историю</span>' : nDel ? `<span class="badge same">удалено анкет: ${nDel}</span>` : ""}
       <div class="meta">${p.entries.length} ${plural(p.entries.length, "анкета", "анкеты", "анкет")} · последняя: ${esc(periodOf(last.period).label)}, ${fmtDuration(days).replace(/ \(.*\)$/, "")}</div></div>
-      <a class="btn small ghost" href="#/results/p/${p.id}">История</a></li>`;
+      <a class="btn small ghost" href="#/results/p/${p.id}">История${icon("chevron-right", { color: false })}</a></li>`;
   }).join("");
 
   $app.innerHTML = `<div class="page">
-    <div class="card-head"><h1>Все результаты</h1><button class="btn small ghost" id="reload">Обновить</button></div>
+    <div class="card-head">${head(icon("chart-pie", { size: "tile" }), "Все результаты", "h1")}<button class="btn small ghost" id="reload">${icon("refresh-cw", { color: false })}Обновить</button></div>
     <div class="stats">
-      <div class="stat"><div class="n">${st.total}</div><div class="l">участников</div></div>
-      <div class="stat"><div class="n">${st.female}</div><div class="l">женщин</div></div>
-      <div class="stat"><div class="n">${st.male}</div><div class="l">мужчин</div></div>
-      <div class="stat"><div class="n">${st.entriesCount}</div><div class="l">заполненных дневников${st.deletedCount ? `, из них удалено участниками: ${st.deletedCount}` : ""}</div></div>
+      <div class="stat">${icon("users", { size: "small", cls: "ic-cyan" })}<div class="n">${st.total}</div><div class="l">участников</div></div>
+      <div class="stat">${diaryIcon("female", { size: "small" })}<div class="n">${st.female}</div><div class="l">женщин</div></div>
+      <div class="stat">${diaryIcon("male", { size: "small" })}<div class="n">${st.male}</div><div class="l">мужчин</div></div>
+      <div class="stat">${icon("file-text", { size: "small" })}<div class="n">${st.entriesCount}</div><div class="l">заполненных дневников${st.deletedCount ? `, из них удалено участниками: ${st.deletedCount}` : ""}</div></div>
     </div>
     <section class="card">
-      <details class="filters-box" ${state.filtersOpen ? "open" : ""}><summary><h2>Фильтры и экспорт</h2><span class="muted small">${esc(filterSummary)}</span></summary>
+      <details class="filters-box" ${state.filtersOpen ? "open" : ""}><summary><h2 class="hd-heading">${icon("sliders-horizontal")}<span>Фильтры и экспорт</span>${icon("chevron-right", { color: false, cls: "sum-chev" })}</h2><span class="muted small">${esc(filterSummary)}</span></summary>
       <div class="filters">
         <div><label for="fsex">Пол</label><select id="fsex">${sexOpts}</select></div>
         <div><label for="fage">Возраст</label><select id="fage">${ageOpts}</select></div>
@@ -931,26 +932,26 @@ function renderDashboard() {
         <div><label for="fdel">Удалённые участниками анкеты</label><select id="fdel">
           ${opt("include", "Учитывать", fl.deleted)}${opt("exclude", "Не учитывать", fl.deleted)}</select></div>
       </div>
-      <div class="actions"><button class="btn small ghost" id="csv">Экспорт CSV</button><button class="btn small ghost" id="xlsx">Экспорт Excel</button>
+      <div class="actions"><button class="btn small ghost" id="csv">${icon("file-down", { color: false })}Экспорт CSV</button><button class="btn small ghost" id="xlsx">${icon("file-down", { color: false })}Экспорт Excel</button>
         <span class="muted small">Экспортируются данные с учётом фильтров.</span></div>
       </details>
     </section>
     ${st.total ? `
-    <section class="card"><h2>Возрастные группы</h2><div class="bars">${ageBars}</div></section>
-    <section class="card"><h2>Общая оценка</h2><p class="hint">${fl.period === "any" ? "Последняя" : "На выбранном сроке"} оценка каждого участника.</p>${overallBlock}</section>
+    <section class="card">${head(icon("users"), "Возрастные группы")}<div class="bars">${ageBars}</div></section>
+    <section class="card">${head(headingIcon("Общая оценка"), "Общая оценка")}<p class="hint">${fl.period === "any" ? "Последняя" : "На выбранном сроке"} оценка каждого участника.</p>${overallBlock}</section>
     ${indTables}
-    <section class="card"><h2>Динамика симптомов</h2>
+    <section class="card">${head(icon("chart-no-axes-combined"), "Динамика симптомов")}
       <p class="hint">Среднее изменение относительно исходного уровня у одних и тех же участников. Для симптомов улучшение — ниже нуля, для сексуальной функции — выше нуля. Нажмите на точку, чтобы увидеть срок и число участников.</p>
       <div class="row2"><div class="field"><select id="dyn-item" aria-label="Показатель">${dynOpts}</select></div>
         <div class="field"><select id="dyn-range" aria-label="Период графика">
           <option value="14" ${state.dynRange === "14" ? "selected" : ""}>Первые 14 дней (ежедневно)</option>
           <option value="all" ${state.dynRange === "all" ? "selected" : ""}>Весь срок</option></select></div></div>
       <div class="chart-box"><canvas id="dyn-chart"></canvas></div></section>
-    <section class="card"><h2>Частота нежелательных реакций</h2><p class="hint">Доля участников, отметивших реакцию хотя бы один раз.</p>${reactBlocks}</section>
-    <section class="card"><details class="people"><summary><h2>Индивидуальные истории (${st.total})</h2></summary>
+    <section class="card">${head(headingIcon("Нежелательные реакции"), "Частота нежелательных реакций")}<p class="hint">Доля участников, отметивших реакцию хотя бы один раз.</p>${reactBlocks}</section>
+    <section class="card"><details class="people"><summary><h2 class="hd-heading">${icon("users")}<span>Индивидуальные истории (${st.total})</span>${icon("chevron-right", { color: false, cls: "sum-chev" })}</h2></summary>
       <p class="hint">Обезличено: показан только порядковый номер участника.</p><ul class="list">${people}</ul></details></section>`
     : '<div class="card empty">Нет данных для выбранных фильтров.</div>'}
-    <div class="actions"><button class="btn small danger" id="owner-off">Отключить режим владельца на этом устройстве</button></div>
+    <div class="actions"><button class="btn small danger" id="owner-off">${icon("x", { color: false })}Отключить режим владельца на этом устройстве</button></div>
   </div>`;
   applyBarWidths($app);
 
