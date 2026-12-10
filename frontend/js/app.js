@@ -12,7 +12,7 @@ const state = {
   loadError: null,
   owner: false,
   ownerData: null,
-  filters: { sex: "all", age: "all", period: "any", deleted: "include" },
+  filters: { sex: "all", age: "all", period: "any", deleted: "exclude" }, // удалённое участниками не входит в статистику
   dynItem: null,
   dynRange: "14",
   charts: [],
@@ -930,7 +930,7 @@ function renderDashboard() {
         <div><label for="fage">Возраст</label><select id="fage">${ageOpts}</select></div>
         <div><label for="fper">Продолжительность применения</label><select id="fper">${perOpts}</select></div>
         <div><label for="fdel">Удалённые участниками анкеты</label><select id="fdel">
-          ${opt("include", "Учитывать", fl.deleted)}${opt("exclude", "Не учитывать", fl.deleted)}</select></div>
+          ${opt("exclude", "Не учитывать", fl.deleted)}${opt("include", "Учитывать", fl.deleted)}</select></div>
       </div>
       <div class="actions"><button class="btn small ghost" id="csv">${icon("file-down", { color: false })}Экспорт CSV</button><button class="btn small ghost" id="xlsx">${icon("file-down", { color: false })}Экспорт Excel</button>
         <span class="muted small">Экспортируются данные с учётом фильтров.</span></div>
