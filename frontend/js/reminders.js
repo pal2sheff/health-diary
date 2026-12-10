@@ -109,9 +109,11 @@ const hourOptions = (sel) => Array.from({ length: 16 }, (_, i) => i + 7)
   .map((h) => `<option value="${h}" ${h === sel ? "selected" : ""}>${String(h).padStart(2, "0")}:00</option>`).join("");
 
 // Однократная настройка: после включения уведомлений или добавления в календарь блок уходит с главной.
-const KEY_DONE = "hd.remindersDone";
-export const remindersDone = () => { try { return localStorage.getItem(KEY_DONE) === "1"; } catch { return false; } };
-const markDone = () => { try { localStorage.setItem(KEY_DONE, "1"); } catch { /* ignore */ } };
+// Отметка хранится отдельно для каждого дневника участника: после удаления истории и нового начала
+// (новый номер участника) или при выборе другого дневника блок снова появится.
+const doneKey = (profile) => `hd.remindersDone.${profile && profile.id}`;
+export const remindersDone = (profile) => { try { return localStorage.getItem(doneKey(profile)) === "1"; } catch { return false; } };
+const markDone = (profile) => { try { localStorage.setItem(doneKey(profile), "1"); localStorage.removeItem("hd.remindersDone"); } catch { /* ignore */ } };
 
 export function remindersHtml() {
   return `<section class="card" id="reminders"><h2 class="hd-heading">${icon("bell")}<span>Напоминания</span></h2>
@@ -124,7 +126,7 @@ export function remindersHtml() {
 }
 
 export async function mountReminders(profile, sex, toast, opts = {}) {
-  const finish = () => { markDone(); if (opts.onDone) opts.onDone(); };
+  const finish = () => { markDone(profile); if (opts.onDone) opts.onDone(); };
   const root = document.getElementById("reminders");
   if (!root) return;
   const $hour = root.querySelector("#rem-hour");
@@ -170,7 +172,7 @@ export async function mountReminders(profile, sex, toast, opts = {}) {
         saveHour(Number($hour.value));
         await enablePush(Number($hour.value));
         toast("Напоминания включены");
-        markDone();
+        markDone(profile);
         if (opts.home) { finish(); return; }
         await render();
       } catch (e) { fail(e); btn.disabled = false; }

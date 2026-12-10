@@ -253,7 +253,7 @@ function renderHome() {
   const hasHistory = state.mine.entries.length > 0;
   // напоминания настраиваются один раз — на главной после первой анкеты, пока не включены
   const remProfile = state.mine.profiles.find((p) => visibleDiaries().includes(p.sex));
-  const homeReminders = hasHistory && remProfile && !remindersDone();
+  const homeReminders = hasHistory && remProfile && !remindersDone(remProfile);
   $app.innerHTML = `<div class="page">
     <section class="hero">
       <h1 id="home-title">Дневник исследования</h1>
