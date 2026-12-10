@@ -221,7 +221,7 @@ function renderHome() {
   const hasHistory = state.mine.entries.length > 0;
   $app.innerHTML = `<div class="page">
     <section class="hero">
-      <h1>Дневник здоровья</h1>
+      <h1 id="home-title">Дневник здоровья</h1>
     </section>
     ${state.loadError ? `<div class="note warn">${esc(state.loadError)} <button class="btn small ghost" id="retry">Повторить</button></div>` : ""}
     <h2 class="section-title">Дневники</h2>
@@ -233,6 +233,15 @@ function renderHome() {
     </div>` : ""}
     ${storageAvailable() ? "" : '<div class="note warn">Браузер не разрешает сохранять данные (возможно, включён приватный режим). История может не сохраниться.</div>'}
   </div>`;
+  // Скрытый вход для владельца: 5 быстрых нажатий на заголовок открывают ввод кода.
+  // Нужен в установленном приложении, где нет адресной строки. Доступ по-прежнему проверяет база.
+  let taps = 0, tapTimer;
+  document.getElementById("home-title").addEventListener("click", () => {
+    taps++;
+    clearTimeout(tapTimer);
+    tapTimer = setTimeout(() => (taps = 0), 2500);
+    if (taps >= 5) { taps = 0; location.hash = "#/owner"; }
+  });
   const r = document.getElementById("retry");
   if (r) r.onclick = () => init(true);
 }

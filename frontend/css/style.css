@@ -581,3 +581,4 @@ details.people summary h2 { display: flex; }
 .check { align-items: center; gap: 12px; }
 .field > label.check { display: flex; font-weight: 500; margin-bottom: 0; }
 .offscreen { position: fixed; left: -9999px; top: 0; opacity: 0; }
+#home-title { -webkit-user-select: none; user-select: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
