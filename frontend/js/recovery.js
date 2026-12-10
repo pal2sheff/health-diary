@@ -17,28 +17,22 @@ window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); inst
 const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 export const isStandalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 
+// Кнопка установки — только там, где браузер сам предлагает установку (Android, Chrome).
 function installHtml() {
-  if (isStandalone()) return '<p class="badge better">Дневник установлен на экран «Домой»</p>';
-  const how = isIos()
-    ? "В Safari нажмите «Поделиться» (квадрат со стрелкой) → «На экран „Домой“» → «Добавить». Дальше открывайте дневник с этой иконки."
-    : "В меню браузера (⋮) выберите «Установить приложение» или «Добавить на главный экран». Дальше открывайте дневник с этой иконки.";
-  return `<p><b>Установите дневник на экран «Домой».</b> У установленного дневника история не стирается при очистке браузера${isIos() ? " и при перерывах больше недели" : ""}.</p>
-    ${installPrompt ? '<div class="actions"><button class="btn" id="install">Установить на экран «Домой»</button></div>' : `<p class="hint">${how}</p>`}`;
+  if (isStandalone() || !installPrompt) return "";
+  return '<div class="actions"><button class="btn small ghost" id="install">Установить на экран «Домой»</button></div>';
 }
 
 // --------------------------------------------------- блок в «Моей истории»
 export function safetyHtml() {
   if (!api.recoveryAvailable) return "";
   return `<section class="card" id="safety"><h2>Не потеряйте историю</h2>
+    <p class="muted">Личная ссылка и PDF с QR-кодом для восстановления (сохраните)</p>
+    <input type="text" id="safe-link" readonly value="${esc(personalLink())}" aria-label="Личная ссылка">
+    <div class="actions"><button class="btn small" id="safe-copy">Скопировать ссылку</button>
+      ${navigator.share ? '<button class="btn small ghost" id="safe-share">Отправить себе</button>' : ""}
+      <button class="btn small" id="safe-memo">Скачать памятку (PDF)</button></div>
     ${installHtml()}
-    <div class="field"><span class="label">Личная ссылка для восстановления</span>
-      <p class="hint">Сохраните её — например, отправьте себе в мессенджер. Если история пропадёт или вы смените телефон, откройте ссылку, и история вернётся. Никому её не передавайте.</p>
-      <input type="text" id="safe-link" readonly value="${esc(personalLink())}" aria-label="Личная ссылка">
-      <div class="actions"><button class="btn small" id="safe-copy">Скопировать ссылку</button>
-        ${navigator.share ? '<button class="btn small ghost" id="safe-share">Отправить себе</button>' : ""}</div></div>
-    <div class="field"><span class="label">Памятка для восстановления</span>
-      <p class="hint">PDF с QR-кодом, личной ссылкой и четырьмя одноразовыми кодами. Сохраните в личной папке или распечатайте.</p>
-      <div class="actions"><button class="btn small" id="safe-memo">Скачать памятку (PDF)</button></div></div>
   </section>`;
 }
 

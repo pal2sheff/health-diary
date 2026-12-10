@@ -66,10 +66,7 @@ export async function downloadMemo(data) {
   let y = 36;
   doc.setFillColor(...tint(accent, 0.88));
   doc.roundedRect(CX, y - 4, 20, 20, 5, 5, "F");
-  doc.setDrawColor(...accent);
-  doc.setLineWidth(1.6);
-  doc.line(CX + 10, y + 1, CX + 10, y + 11);
-  doc.line(CX + 5, y + 6, CX + 15, y + 6);
+  doc.addImage(await snakePng(accent, tint(accent, 0.88)), "PNG", CX + 1, y - 3, 18, 18);
   text("ВАШ ДНЕВНИК", CX + 26, y + 1, { size: 7.2, style: "bold", color: muted });
   const titles = data.diaries.map((d) => d.title).join(" и ");
   text(titles, CX + 26, y + 9, { size: 16, style: "bold", maxW: CW - 26 });
@@ -139,6 +136,31 @@ export async function downloadMemo(data) {
   text("Сохраните PDF в личной папке или распечатайте эту страницу. Не передавайте памятку другим людям.",
     W / 2, H - 12, { size: 8, color: muted, align: "center", maxW: W - 2 * M });
   doc.save("dnevnik-zdorovya-pamyatka.pdf");
+}
+
+// Посох Асклепия (медицинская змейка) — тот же рисунок, что в иконке сайта.
+const SNAKE = "M40.5 14.8 C39.08 15.58 34.83 17.72 32 19.5 C29.17 21.28 23.50 23.50 23.5 25.5 C23.50 27.50 29.17 29.50 32 31.5 " +
+  "C34.83 33.50 40.50 35.50 40.5 37.5 C40.50 39.50 34.67 41.67 32 43.5 C29.33 45.33 25.17 46.92 24.5 48.5 C23.83 50.08 27.42 52.25 28 53";
+function snakePng(fg, bg) {
+  const c = (rgb) => `rgb(${rgb.join(",")})`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256">
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M32 8.5v47" stroke="${c(fg)}" stroke-width="5"/>
+      <path d="${SNAKE}" stroke="${c(bg)}" stroke-width="7"/>
+      <path d="${SNAKE}" stroke="${c(fg)}" stroke-width="3.8"/></g>
+    <path d="M38.6 13.1c2.6-1.8 6.6-1.7 7.8.4 1 1.8-.6 3.7-3.5 4-1.7.2-3.3-.2-4.7-.9Z" fill="${c(fg)}" stroke="${c(bg)}" stroke-width="1.2"/>
+    <circle cx="43.3" cy="14.6" r=".95" fill="${c(bg)}"/></svg>`;
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const cv = document.createElement("canvas");
+      cv.width = cv.height = 256;
+      cv.getContext("2d").drawImage(img, 0, 0, 256, 256);
+      resolve(cv.toDataURL("image/png"));
+    };
+    img.onerror = () => reject(new Error("Не удалось подготовить значок памятки"));
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  });
 }
 
 function hex(h) {

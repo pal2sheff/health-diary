@@ -627,7 +627,7 @@ function historyHtml(sex, profile, entries, { readOnly, title }) {
     </section>
 
     ${metrics ? `<div class="legend"><span class="badge better">улучшение</span><span class="badge same">без изменений</span><span class="badge worse">ухудшение</span>
-      <span>${hasBaseline ? "Изменение — к анкете «До начала применения»" : "Исходная анкета не заполнена: сравнение с первой анкетой"}. Для симптомов улучшение — снижение, для сексуальной функции — повышение.</span></div>
+</div>
       ${metrics}` : ""}
 
     <section class="card" id="dyn-card">
@@ -697,8 +697,7 @@ function renderMyHistory(sexArg) {
     : "";
   $app.innerHTML = `<div class="page"><h1>Моя история</h1>${seg}
     ${historyHtml(sex, profile, entries, { readOnly: false, title: state.schema.diaries[sex].title })
-      .replace("</section>", "</section>" + safetyHtml())
-      .replace('<section class="card"><h2>Общая субъективная оценка</h2>', remindersHtml() + '<section class="card"><h2>Общая субъективная оценка</h2>')}
+      .replace("</section>", "</section>" + safetyHtml() + remindersHtml())}
     <div class="note">История привязана к этому браузеру. При очистке данных браузера или смене устройства доступ к ней может быть потерян.</div>
     <div class="actions"><button class="btn danger" id="del-all">Удалить историю этого дневника</button></div>
   </div>`;
