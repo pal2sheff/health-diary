@@ -89,7 +89,7 @@ export function mountSafety(toast, memoInfo) {
   };
   root.querySelector("#safe-copy").addEventListener("click", copy);
   const share = root.querySelector("#safe-share");
-  if (share) share.addEventListener("click", () => navigator.share({ title: "Дневник здоровья — моя ссылка", url: personalLink() }).catch(() => {}));
+  if (share) share.addEventListener("click", () => navigator.share({ title: "Дневник исследования — моя ссылка", url: personalLink() }).catch(() => {}));
   const inst = root.querySelector("#install");
   if (inst) inst.addEventListener("click", async () => {
     if (!installPrompt) return;

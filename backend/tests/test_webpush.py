@@ -40,7 +40,7 @@ def decrypt(body: bytes, ua_priv, auth: bytes) -> bytes:
 
 def test_encrypt_roundtrip():
     priv, p256dh, auth_b64, auth = make_browser()
-    msg = json.dumps({"title": "Дневник здоровья", "body": "Пора"}, ensure_ascii=False).encode()
+    msg = json.dumps({"title": "Дневник исследования", "body": "Пора"}, ensure_ascii=False).encode()
     assert decrypt(webpush.encrypt(msg, p256dh, auth_b64), priv, auth) == msg
 
 

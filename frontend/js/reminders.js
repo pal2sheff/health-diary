@@ -81,10 +81,10 @@ export function buildIcs(startIso, hour, sex) {
       `DTSTAMP:${stamp}`,
       `DTSTART:${ymd}T${pad(hour)}0000`,
       `DTEND:${ymd}T${pad(hour)}1000`,
-      `SUMMARY:Дневник здоровья (${when})`,
+      `SUMMARY:Дневник исследования (${when})`,
       "DESCRIPTION:Отметьте самочувствие за сегодня.",
       `URL:${url}`,
-      "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Дневник здоровья", "TRIGGER:PT0M", "END:VALARM",
+      "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Дневник исследования", "TRIGGER:PT0M", "END:VALARM",
       "END:VEVENT",
     );
     n++;
@@ -98,7 +98,7 @@ function downloadIcs(startIso, hour, sex) {
   if (!count) throw new Error("Все сроки анкет уже прошли.");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type: "text/calendar;charset=utf-8" }));
-  a.download = "dnevnik-zdorovya-napominaniya.ics";
+  a.download = "dnevnik-issledovaniya-napominaniya.ics";
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);

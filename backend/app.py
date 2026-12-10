@@ -1,4 +1,4 @@
-"""Дневник здоровья — серверная часть (FastAPI + SQLite).
+"""Дневник исследования — серверная часть (FastAPI + SQLite).
 
 Запуск для разработки:
     uvicorn backend.app:app --reload
@@ -171,7 +171,7 @@ async def lifespan(_app: FastAPI):
     stop.set()
 
 
-app = FastAPI(title="Дневник здоровья", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="Дневник исследования", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
 
 @app.middleware("http")

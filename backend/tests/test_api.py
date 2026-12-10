@@ -35,7 +35,7 @@ def female_payload(period="baseline", **data):
 
 def test_static_and_headers(client):
     r = client.get("/")
-    assert r.status_code == 200 and "Дневник здоровья" in r.text
+    assert r.status_code == 200 and "Дневник исследования" in r.text
     assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
     assert client.get("/schema.json").json()["version"] == 2
 

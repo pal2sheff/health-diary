@@ -253,7 +253,7 @@ function renderHome() {
   const hasHistory = state.mine.entries.length > 0;
   $app.innerHTML = `<div class="page">
     <section class="hero">
-      <h1 id="home-title">Дневник здоровья</h1>
+      <h1 id="home-title">Дневник исследования</h1>
     </section>
     ${state.loadError ? `<div class="note warn">${esc(state.loadError)} <button class="btn small ghost" id="retry">Повторить</button></div>` : ""}
     ${(() => { const vis = visibleDiaries(); return `<div class="choice${vis.length === 1 ? " single" : ""}">${vis.map(btn).join("")}</div>`; })()}
@@ -1074,8 +1074,8 @@ function renderDashboard() {
     if ((await loadOwnerData()) && location.hash.startsWith("#/results")) renderDashboard();
   };
   const stamp = todayIso();
-  document.getElementById("csv").onclick = () => downloadCsv(buildRows(schema, st.participants), `dnevnik-zdorovya-${stamp}.csv`);
-  document.getElementById("xlsx").onclick = () => downloadXlsx(buildRows(schema, st.participants), `dnevnik-zdorovya-${stamp}.xlsx`);
+  document.getElementById("csv").onclick = () => downloadCsv(buildRows(schema, st.participants), `dnevnik-issledovaniya-${stamp}.csv`);
+  document.getElementById("xlsx").onclick = () => downloadXlsx(buildRows(schema, st.participants), `dnevnik-issledovaniya-${stamp}.xlsx`);
   document.getElementById("owner-off").onclick = async () => {
     if (!await askConfirm("Отключить режим владельца на этом устройстве? Для повторного входа понадобится код активации.", "Отключить")) return;
     try { await api.ownerLogout(); } catch { /* токен уже недействителен */ }

@@ -5,7 +5,7 @@ self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim(
 self.addEventListener("push", (event) => {
   let d = {};
   try { d = event.data ? event.data.json() : {}; } catch { /* пустое уведомление */ }
-  event.waitUntil(self.registration.showNotification(d.title || "Дневник здоровья", {
+  event.waitUntil(self.registration.showNotification(d.title || "Дневник исследования", {
     body: d.body || "Пора отметить самочувствие за сегодня.",
     icon: "icons/icon-192.png",
     badge: "icons/icon-192.png",

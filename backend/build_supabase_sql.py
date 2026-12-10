@@ -48,7 +48,7 @@ def lists_sql() -> str:
 
 
 TEMPLATE = r"""-- =====================================================================
---  Дневник здоровья — база данных для Supabase (PostgreSQL).
+--  Дневник исследования — база данных для Supabase (PostgreSQL).
 --  Файл собран автоматически: python -m backend.build_supabase_sql
 --  Выполните его целиком в Supabase → SQL Editor → New query → Run.
 --  Повторный запуск безопасен: данные не удаляются.

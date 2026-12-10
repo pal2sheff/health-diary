@@ -54,7 +54,7 @@ export async function downloadMemo(data) {
   doc.rect(0, 0, W, H, "F");
   doc.setFillColor(...accent);
   doc.rect(0, 0, W, 4, "F");
-  text("Дневник здоровья", M, 16, { size: 13, style: "bold" });
+  text("Дневник исследования", M, 16, { size: 13, style: "bold" });
   text("ПАМЯТКА ДЛЯ ВОССТАНОВЛЕНИЯ ДОСТУПА", W - M, 13.5, { size: 7.2, style: "bold", color: muted, align: "right" });
   text(data.site.replace(/^https?:\/\//, "").replace(/\/$/, ""), W - M, 17.5, { size: 7.5, color: muted, align: "right" });
 
@@ -135,7 +135,7 @@ export async function downloadMemo(data) {
 
   text("Сохраните PDF в личной папке или распечатайте эту страницу. Не передавайте памятку другим людям.",
     W / 2, H - 12, { size: 8, color: muted, align: "center", maxW: W - 2 * M });
-  doc.save("dnevnik-zdorovya-pamyatka.pdf");
+  doc.save("dnevnik-issledovaniya-pamyatka.pdf");
 }
 
 // Посох Асклепия (медицинская змейка) — тот же рисунок, что в иконке сайта.

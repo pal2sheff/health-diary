@@ -30,7 +30,7 @@ def lit(v) -> str:
 
 def build(backup: dict) -> str:
     if backup.get("format") != "health-diary-backup-1":
-        raise SystemExit("Это не резервная копия «Дневника здоровья»")
+        raise SystemExit("Это не резервная копия «Дневника исследования»")
     out = ["begin;", "delete from hd_entries;", "delete from hd_participants;",
            f"update hd_config set pepper = {lit(backup['pepper'])} where id = 1;"]
     pcols = ["id", "client_hash", "sex", "age_group", "start_date", "cycle_day_at_start", "created_at", "updated_at",
