@@ -108,6 +108,11 @@ function downloadIcs(startIso, hour, sex) {
 const hourOptions = (sel) => Array.from({ length: 16 }, (_, i) => i + 7)
   .map((h) => `<option value="${h}" ${h === sel ? "selected" : ""}>${String(h).padStart(2, "0")}:00</option>`).join("");
 
+// Однократная настройка: после включения уведомлений или добавления в календарь блок уходит с главной.
+const KEY_DONE = "hd.remindersDone";
+export const remindersDone = () => { try { return localStorage.getItem(KEY_DONE) === "1"; } catch { return false; } };
+const markDone = () => { try { localStorage.setItem(KEY_DONE, "1"); } catch { /* ignore */ } };
+
 export function remindersHtml() {
   return `<section class="card" id="reminders"><h2 class="hd-heading">${icon("bell")}<span>Напоминания</span></h2>
     <div class="field"><label for="rem-hour">Время напоминания</label>
@@ -118,7 +123,8 @@ export function remindersHtml() {
   </section>`;
 }
 
-export async function mountReminders(profile, sex, toast) {
+export async function mountReminders(profile, sex, toast, opts = {}) {
+  const finish = () => { markDone(); if (opts.onDone) opts.onDone(); };
   const root = document.getElementById("reminders");
   if (!root) return;
   const $hour = root.querySelector("#rem-hour");
@@ -132,6 +138,7 @@ export async function mountReminders(profile, sex, toast) {
       saveHour(Number($hour.value));
       const n = downloadIcs(profile.start_date, Number($hour.value), sex);
       toast(`Файл календаря: ${n} напоминаний. Откройте его, чтобы добавить в календарь.`);
+      finish();
     } catch (e) { fail(e); }
   });
 
@@ -148,6 +155,7 @@ export async function mountReminders(profile, sex, toast) {
       const sub = await currentSubscription();
       if (sub) status = await api.pushStatus(sub.endpoint);
     } catch { /* нет связи — покажем кнопку включения */ }
+    if (status.subscribed && opts.home) { finish(); return; } // уже настроено — на главной не показываем
     if (status.subscribed && Number.isInteger(status.hour)) $hour.value = String(status.hour);
     $push.innerHTML = status.subscribed
       ? `<p class="badge better">Уведомления включены, ${String(status.hour).padStart(2, "0")}:00</p>
@@ -162,6 +170,8 @@ export async function mountReminders(profile, sex, toast) {
         saveHour(Number($hour.value));
         await enablePush(Number($hour.value));
         toast("Напоминания включены");
+        markDone();
+        if (opts.home) { finish(); return; }
         await render();
       } catch (e) { fail(e); btn.disabled = false; }
     });

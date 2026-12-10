@@ -1,7 +1,7 @@
 import { api, DEMO, clientId, storageAvailable, todayIso, requestPersistentStorage } from "./storage.js";
 import * as C from "./calc.js";
 import { buildRows, downloadCsv, downloadXlsx } from "./export.js";
-import { remindersHtml, mountReminders } from "./reminders.js";
+import { remindersHtml, mountReminders, remindersDone } from "./reminders.js";
 import { icon, itemIcon, sectionIcon, headingIcon, reactionIcon, diaryIcon } from "./icon-map.js";
 import { isStandalone, isIos, promptInstall } from "./recovery.js";
 import { safetyHtml, mountSafety, renderRestoreByCode, renderRestoreByLink, upgradeClientId } from "./recovery.js";
@@ -251,6 +251,9 @@ function renderHome() {
       <span class="st">${esc(status)}</span></span></a>`;
   };
   const hasHistory = state.mine.entries.length > 0;
+  // напоминания настраиваются один раз — на главной после первой анкеты, пока не включены
+  const remProfile = state.mine.profiles.find((p) => visibleDiaries().includes(p.sex));
+  const homeReminders = hasHistory && remProfile && !remindersDone();
   $app.innerHTML = `<div class="page">
     <section class="hero">
       <h1 id="home-title">Дневник исследования</h1>
@@ -258,6 +261,7 @@ function renderHome() {
     ${state.loadError ? `<div class="note warn">${esc(state.loadError)} <button class="btn small ghost" id="retry">Повторить</button></div>` : ""}
     ${(() => { const vis = visibleDiaries(); return `<div class="choice${vis.length === 1 ? " single" : ""}">${vis.map(btn).join("")}</div>`; })()}
     ${!state.owner && !state.mine.profiles.length && getChosen() ? '<p class="center small"><button type="button" class="linklike" id="change-diary">Выбрать другой дневник</button></p>' : ""}
+    ${homeReminders ? remindersHtml() : ""}
     ${hasHistory ? `<div class="choice">
       <a class="choice-btn plain row-card" href="#/history">${icon("chart-no-axes-combined", { size: "tile" })}
         <span class="rc-text"><span class="t">Моя история</span><span class="s">Динамика показателей</span></span>
@@ -282,6 +286,12 @@ function renderHome() {
   }));
   const change = document.getElementById("change-diary");
   if (change) change.addEventListener("click", () => { setChosen(null); renderHome(); });
+  if (homeReminders) {
+    mountReminders(remProfile, remProfile.sex, toast, {
+      home: true,
+      onDone: () => { const r = document.getElementById("reminders"); if (r) r.remove(); },
+    });
+  }
   const inst = document.getElementById("home-install");
   if (inst) inst.addEventListener("click", async () => {
     if (await promptInstall()) { renderHome(); return; }
