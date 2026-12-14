@@ -85,7 +85,7 @@ function renderStart() {
   const d = loadDraft();
   $app.innerHTML = `<div class="page">
     <div class="pr-hero">${I("clipboard-pen-line", { size: "hero", cls: "ic-cyan" })}
-      <h1>${esc(form.title)}</h1><p class="muted">${esc(form.description)}</p></div>
+      <h1>${esc(form.title)}</h1></div>
     <section class="card">
       <ul class="pr-points">
         <li>${I("clock")}<span>Заполнение занимает 15–25 минут. Ответы сохраняются на этом устройстве — можно прерваться и продолжить.</span></li>
