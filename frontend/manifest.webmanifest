@@ -2,7 +2,7 @@
   "name": "Дневник исследования",
   "short_name": "Дневник",
   "lang": "ru",
-  "id": "./",
+  "id": "/health-diary/",
   "start_url": "./index.html",
   "scope": "./index.html",
   "display": "standalone",
