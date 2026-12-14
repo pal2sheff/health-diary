@@ -48,7 +48,7 @@ def message(item: dict) -> dict:
     return {
         "title": "Дневник исследования",
         "body": f"Пора отметить самочувствие за сегодня ({when}).",
-        "url": f"./#/fill/{item['sex']}",
+        "url": f"./index.html#/fill/{item['sex']}",
     }
 
 
