@@ -41,6 +41,15 @@ jobs:
           cfg = {"mode": "supabase", "supabaseUrl": url, "supabaseKey": key} if url and key else {"mode": "demo"}
           open("_site/js/config.js", "w").write("window.APP_CONFIG = " + json.dumps(cfg) + ";\n")
           print("Режим:", cfg["mode"])
+          # «Первичный приём» — отдельная база Supabase (deploy/priem-supabase.json), иначе демо
+          pc = {"mode": "demo", "nameEntry": False}
+          if os.path.exists("deploy/priem-supabase.json"):
+              f = json.load(open("deploy/priem-supabase.json"))
+              if f.get("url") and f.get("publishable_key"):
+                  pc = {"mode": "supabase", "supabaseUrl": f["url"].strip(), "supabaseKey": f["publishable_key"].strip(),
+                        "nameEntry": bool(f.get("name_entry", False))}
+          open("_site/priem/js/config.js", "w").write("window.PRIEM_CONFIG = " + json.dumps(pc) + ";\n")
+          print("Первичный приём:", pc["mode"])
           PY
           if grep -q '"demo"' _site/js/config.js; then
             python -m backend.seed_demo --json _site/demo/demo-data.json
