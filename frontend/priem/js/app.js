@@ -1,8 +1,8 @@
 // «Первичный приём»: анкета пациента перед консультацией и кабинет врача.
 import { icon } from "../../js/icon-map.js";
 import { downloadCsv, downloadXlsx } from "../../js/export.js";
-import { api, DEMO, KEY_DRAFT, safeGet, safeSet, safeDel } from "./storage.js";
-import { OTHER, items, sectionById, roleItem, answerOf, optionValue, nextSectionId, prune, validateSection, computeScores } from "./engine.js";
+import { api, DEMO, KEY_DRAFT, safeGet, safeSet, safeDel } from "./storage.js?v=__BUILD__";
+import { OTHER, items, sectionById, roleItem, answerOf, optionValue, nextSectionId, prune, validateSection, computeScores } from "./engine.js?v=__BUILD__";
 
 const CFG = window.PRIEM_CONFIG || {};
 const $app = document.getElementById("app");
@@ -414,7 +414,7 @@ function exportRows(list) {
 // ------------------------------------------------------------------ запуск
 (async function init() {
   try {
-    form = await (await fetch("form.json", { cache: "no-store" })).json();
+    form = await (await fetch("form.json?v=__BUILD__", { cache: "no-store" })).json();
   } catch {
     $app.innerHTML = '<p class="error">Не удалось загрузить анкету. Проверьте интернет и обновите страницу.</p>';
     return;

@@ -50,6 +50,11 @@ jobs:
                         "nameEntry": bool(f.get("name_entry", False))}
           open("_site/priem/js/config.js", "w").write("window.PRIEM_CONFIG = " + json.dumps(pc) + ";\n")
           print("Первичный приём:", pc["mode"])
+          # номер версии в адресах файлов анкеты — браузер сразу берёт новую версию после публикации
+          build = os.environ.get("GITHUB_SHA", "dev")[:10]
+          for fn in ["_site/priem/index.html", "_site/priem/js/app.js"]:
+              t = open(fn, encoding="utf-8").read().replace("__BUILD__", build)
+              open(fn, "w", encoding="utf-8").write(t)
           PY
           if grep -q '"demo"' _site/js/config.js; then
             python -m backend.seed_demo --json _site/demo/demo-data.json
