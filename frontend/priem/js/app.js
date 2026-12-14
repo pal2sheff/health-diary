@@ -88,7 +88,7 @@ function renderStart() {
       <h1>${esc(form.title)}</h1></div>
     <section class="card">
       <ul class="pr-points">
-        <li>${I("clock")}<span>Анкета анонимная. Ответы сохраняются на этом устройстве — можно прерваться и продолжить.</span></li>
+        <li>${I("clock")}<span>Анкета обезличенная. Ответы сохраняются на этом устройстве — можно прерваться и продолжить.</span></li>
         <li>${I("shield-check")}<span>Отправленную анкету видит только врач. Любой вопрос без звёздочки можно пропустить.</span></li>
       </ul>
       ${d ? `<div class="actions"><a class="btn wide" href="#/f/${d.steps.length}" id="cont">Продолжить заполнение${I("chevron-right")}</a></div>
