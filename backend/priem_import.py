@@ -50,6 +50,8 @@ SCORES = [
      "note": "7 вопросов, сумма 0–28; варианты ответа упрощены, поэтому это не балл IPSS"},
 ]
 
+TITLE = "Анкета первичного приёма клиники LMB"
+
 # Тексты, сокращённые для приложения (при повторном импорте сохраняются).
 CONSENT_LABEL = ""  # заголовок раздела уже называет согласие
 CONSENT_TEXT = ("Даю согласие клинике LMB Astana (г. Астана, пр. Туран, 60) на сбор, обработку, хранение, "
@@ -83,7 +85,7 @@ def role_of(label: str) -> str | None:
 
 def convert(d) -> dict:
     form = d[1]
-    title = g(form, 8) or g(d, 3) or "Анкета"
+    title = TITLE  # название для приложения; в Google: g(form, 8)
     sections = [{"id": "start", "title": "", "description": "", "items": [], "next": None}]
     sec = sections[0]
     for q in form[1]:
