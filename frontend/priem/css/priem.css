@@ -78,3 +78,6 @@ body.priem main#app { padding-bottom: calc(40px + env(safe-area-inset-bottom)); 
   .pr-ans { break-inside: avoid; }
   .badge { border: 1px solid #999; color: #000 !important; background: none !important; }
 }
+input[type="search"], input[type="time"] { width: 100%; font: inherit; font-size: 16px; color: var(--text); background-color: var(--surface-2);
+  border: 1.5px solid transparent; border-radius: 12px; padding: 11px 13px; min-height: 48px; -webkit-appearance: none; appearance: none; }
+input[type="time"] { max-width: 200px; color-scheme: dark; }
