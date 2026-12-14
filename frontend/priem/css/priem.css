@@ -51,6 +51,7 @@ body.priem main#app { padding-bottom: calc(40px + env(safe-area-inset-bottom)); 
 .pr-ends { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); font-size: .8rem; margin-top: 6px; }
 .pr-info { background: var(--surface-2); border-radius: 12px; padding: 14px; max-height: 260px; overflow: auto; font-size: .92rem; line-height: 1.45; }
 .pr-info p { margin: 8px 0 0; }
+.pr-info p:first-child { margin-top: 0; }
 .pr-nav { justify-content: space-between; }
 .pr-nav .pr-next { margin-left: auto; min-width: 150px; justify-content: center; }
 .pr-done { text-align: center; padding: 30px 20px; }

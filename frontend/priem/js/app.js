@@ -117,7 +117,7 @@ function itemHtml(it, a) {
   const other = (show) => `<input type="text" class="pr-other" data-other="${it.id}" maxlength="300" placeholder="Уточните" aria-label="Другое: уточните" value="${esc(a[it.id + OTHER] || "")}" ${show ? "" : "hidden"}>`;
   switch (it.type) {
     case "info":
-      return `<div class="field"><div class="pr-info"><b>${esc(it.label)}</b><p>${nl2br(it.text)}</p></div></div>`;
+      return `<div class="field"><div class="pr-info">${it.label ? `<b>${esc(it.label)}</b>` : ""}<p>${nl2br(it.text)}</p></div></div>`;
     case "single": {
       const opts = it.options.map((o) => `<button type="button" class="pr-opt" role="radio" aria-checked="${v === o.label}" data-single="${it.id}" data-v="${esc(o.label)}">${esc(o.label)}</button>`).join("")
         + (it.other ? `<button type="button" class="pr-opt" role="radio" aria-checked="${v === "Другое"}" data-single="${it.id}" data-v="Другое">Другое</button>` : "");
