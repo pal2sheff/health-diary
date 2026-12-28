@@ -96,7 +96,7 @@ function localLoad() {
 function localSave(d) { safeSet(KEY_LOCAL, JSON.stringify(d)); }
 function localState(d) {
   return {
-    profiles: Object.entries(d.profiles).map(([sex, p], i) => ({ id: -1 - i, sex, ...p })),
+    profiles: Object.entries(d.profiles).map(([sex, p], i) => ({ id: -1 - i, sex, ...p, profile: p.fields || null })),
     entries: d.entries.map((e) => ({ ...e })),
   };
 }
@@ -169,7 +169,7 @@ const local = {
     let eid = Math.max(0, ...demo.entries.map((e) => e.id)) + 1;
     for (const [sex, p] of Object.entries(d.profiles)) {
       const id = pid++;
-      demo.participants.push({ id, sex, ...p });
+      demo.participants.push({ id, sex, ...p, profile: p.fields || null });
       for (const e of d.entries.filter((x) => x.sex === sex)) {
         demo.entries.push({ ...e, id: eid++, participant_id: id });
       }

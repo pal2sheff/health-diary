@@ -26,6 +26,17 @@ export function periodIndex(schema) {
   return m;
 }
 
+export const diaryIds = (schema) => Object.keys(schema.diaries);
+
+// Сроки дневника: у крема — один месяц (до 5-й недели), у остальных — все сроки схемы.
+export function periodsOf(schema, sex) {
+  const own = schema.diaries[sex].periods;
+  return own ? schema.periods.filter((p) => own.includes(p.id)) : schema.periods;
+}
+
+// Условие показа раздела или поля в выбранный срок: only — только в эти сроки, exclude — кроме этих.
+export const shownAt = (x, period) => (!x.only || x.only.includes(period)) && (!x.exclude || !x.exclude.includes(period));
+
 // Хронологический порядок анкет одного участника.
 export function sortEntries(entries) {
   return [...entries].sort((a, b) => {
@@ -102,6 +113,7 @@ export function ownerStats(schema, data, filters) {
   const res = {
     participants: parts,
     total: parts.length,
+    byDiary: Object.fromEntries(diaryIds(schema).map((sex) => [sex, parts.filter((p) => p.sex === sex).length])),
     female: parts.filter((p) => p.sex === "female").length,
     male: parts.filter((p) => p.sex === "male").length,
     entriesCount: parts.reduce((s, p) => s + p.entries.length, 0),
@@ -113,8 +125,8 @@ export function ownerStats(schema, data, filters) {
     reactions: {},
   };
 
-  const followPeriods = schema.periods.filter((p) => p.day);
-  for (const sex of ["female", "male"]) {
+  for (const sex of diaryIds(schema)) {
+    const followPeriods = periodsOf(schema, sex).filter((p) => p.day);
     const group = parts.filter((p) => p.sex === sex);
     if (!group.length) continue;
     const rows = [];

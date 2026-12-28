@@ -121,7 +121,8 @@ def init_db() -> None:
             """
         )
         # удалённое участником скрывается у него, но сохраняется у владельца
-        for table, col in [("entries", "deleted_at"), ("entries", "deleted_kind"), ("participants", "deleted_at")]:
+        for table, col in [("entries", "deleted_at"), ("entries", "deleted_kind"), ("participants", "deleted_at"),
+                           ("participants", "profile")]:
             cols = {r["name"] for r in con.execute(f"PRAGMA table_info({table})")}
             if col not in cols:
                 con.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT")
@@ -226,6 +227,37 @@ def opt_text(value: Any, field: str) -> str:
     return value.strip()[:MAX_TEXT]
 
 
+def validate_fields(sex: str, scope: str, raw: Any) -> dict:
+    """Ответы на вопросы с вариантами (профиль участницы и поля записи): значения только из схемы."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        bad("Некорректные ответы")
+    diary = SCHEMA["diaries"][sex]
+    defs = {f["id"]: f for f in diary.get("profileFields" if scope == "profile" else "fields", [])}
+    out: dict[str, Any] = {}
+    for key, val in raw.items():
+        f = defs.get(key)
+        if f is None:
+            bad(f"Неизвестный вопрос: {key}")
+        if val is None or val == "" or val == []:
+            continue
+        allowed = {o["id"] for o in f.get("options", [])}
+        if f["type"] == "text":
+            text = opt_text(val, f["label"])
+            if text:
+                out[key] = text
+        elif f["type"] == "single":
+            if not isinstance(val, str) or val not in allowed:
+                bad(f"Некорректный ответ: {key}")
+            out[key] = val
+        else:
+            if not isinstance(val, list) or len(val) > 20 or not all(isinstance(x, str) and x in allowed for x in val):
+                bad(f"Некорректный ответ: {key}")
+            out[key] = sorted(set(val))
+    return out
+
+
 def validate_profile(sex: str, p: Any) -> dict:
     if not isinstance(p, dict):
         bad("Не заполнены исходные данные")
@@ -236,7 +268,8 @@ def validate_profile(sex: str, p: Any) -> dict:
     if not (today - dt.timedelta(days=3650) <= start <= today + dt.timedelta(days=90)):
         bad("Проверьте дату начала применения")
     cycle = opt_int(p.get("cycle_day_at_start"), "день цикла", 1, 90) if sex == "female" else None
-    return {"age_group": p["age_group"], "start_date": start.isoformat(), "cycle_day_at_start": cycle}
+    return {"age_group": p["age_group"], "start_date": start.isoformat(), "cycle_day_at_start": cycle,
+            "fields": validate_fields(sex, "profile", p.get("fields"))}
 
 
 def validate_data(sex: str, period: str, d: Any) -> dict:
@@ -266,6 +299,8 @@ def validate_data(sex: str, period: str, d: Any) -> dict:
         values[key] = opt_int(val, item["label"], 0, hi)
 
     out: dict[str, Any] = {"values": values, "na": na_sections}
+    if diary.get("fields"):
+        out["choices"] = validate_fields(sex, "entry", d.get("choices"))
 
     if sex == "female":
         ms = d.get("menstrual_status")
@@ -276,7 +311,8 @@ def validate_data(sex: str, period: str, d: Any) -> dict:
 
     if period != "baseline":
         tol = diary["tolerability"]
-        out["supp_count"] = opt_int(d.get("supp_count"), "количество свечей", 0, 50)
+        if tol.get("count"):
+            out["supp_count"] = opt_int(d.get("supp_count"), tol["count"]["label"], 0, tol["count"]["max"])
         if tol.get("bloodPressure"):
             out["bp_sys"] = opt_int(d.get("bp_sys"), "систолическое давление", 60, 260)
             out["bp_dia"] = opt_int(d.get("bp_dia"), "диастолическое давление", 30, 160)
@@ -303,6 +339,9 @@ def validate_entry(payload: Any, sex: str | None = None) -> dict:
     period = payload.get("period")
     if period not in PERIODS:
         bad("Выберите период заполнения")
+    own_periods = SCHEMA["diaries"][sex].get("periods")
+    if own_periods and period not in own_periods:
+        bad("Этот срок не предусмотрен для выбранного дневника")
     return {
         "sex": sex,
         "period": period,
@@ -346,25 +385,27 @@ def profile_out(row: sqlite3.Row) -> dict:
         "age_group": row["age_group"],
         "start_date": row["start_date"],
         "cycle_day_at_start": row["cycle_day_at_start"],
+        "profile": json.loads(row["profile"]) if row["profile"] else None,
         "deleted_at": row["deleted_at"],
     }
 
 
 def upsert_participant(con: sqlite3.Connection, chash: str, sex: str, profile: dict) -> int:
     ts = now_iso()
+    prof_json = json.dumps(profile["fields"], ensure_ascii=False) if profile.get("fields") else None
     row = con.execute(
         "SELECT id FROM participants WHERE client_hash = ? AND sex = ?", (chash, sex)
     ).fetchone()
     if row:
         con.execute(
-            "UPDATE participants SET age_group = ?, start_date = ?, cycle_day_at_start = ?, updated_at = ? WHERE id = ?",
-            (profile["age_group"], profile["start_date"], profile["cycle_day_at_start"], ts, row["id"]),
+            "UPDATE participants SET age_group = ?, start_date = ?, cycle_day_at_start = ?, profile = ?, updated_at = ? WHERE id = ?",
+            (profile["age_group"], profile["start_date"], profile["cycle_day_at_start"], prof_json, ts, row["id"]),
         )
         return row["id"]
     cur = con.execute(
-        "INSERT INTO participants (client_hash, sex, age_group, start_date, cycle_day_at_start, created_at, updated_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (chash, sex, profile["age_group"], profile["start_date"], profile["cycle_day_at_start"], ts, ts),
+        "INSERT INTO participants (client_hash, sex, age_group, start_date, cycle_day_at_start, profile, created_at, updated_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (chash, sex, profile["age_group"], profile["start_date"], profile["cycle_day_at_start"], prof_json, ts, ts),
     )
     return cur.lastrowid
 

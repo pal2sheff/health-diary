@@ -12,6 +12,8 @@
   --female-glow: #7a1f33;
   --male: #4c9dff;
   --male-glow: #1b3a6b;
+  --solaris: #ffb340;
+  --solaris-glow: #5c3f0f;
   --accent: #ff7a45;
   --glow: #5a2a12;
   --good: #30d158;
@@ -24,6 +26,7 @@
   color-scheme: dark;
 }
 body.female { --accent: var(--female); --glow: var(--female-glow); }
+body.solaris { --accent: var(--solaris); --glow: var(--solaris-glow); }
 body.male { --accent: var(--male); --glow: var(--male-glow); }
 body.owner { --accent: #5ac8fa; --glow: #123a4d; }
 
@@ -156,6 +159,7 @@ p { margin: 0 0 .75em; }
 .choice-btn:hover { background: var(--surface-2); }
 .choice-btn.female { --c: var(--female); }
 .choice-btn.male { --c: var(--male); }
+.choice-btn.solaris { --c: var(--solaris); }
 .choice-btn.plain { --c: #5ac8fa; min-height: 118px; }
 .choice-btn .ico { width: 44px; height: 44px; color: var(--c); }
 .choice-btn .t { font-size: 1.35rem; font-weight: 750; line-height: 1.15; display: block; margin-top: 14px; }
@@ -589,3 +593,17 @@ details.people summary h2 { display: flex; }
 .choice.single .choice-btn { min-height: 132px; }
 .linklike { background: none; border: 0; color: var(--muted); font: inherit; text-decoration: underline; cursor: pointer; padding: 8px; min-height: 44px; }
 .modal-box .btn:not(.danger):not(.ghost) { background: var(--accent); }
+
+/* ---------- дневник «Крем SOLARIS» */
+:root { --solaris: #ffb340; }
+body.solaris { --accent: var(--solaris); }
+.choice-btn.solaris .st { color: var(--solaris); }
+.choice:not(.single) > .choice-btn:nth-child(3):last-of-type { grid-column: 1 / -1; }
+.choice:not(.single) > .choice-btn.solaris { flex-direction: row; align-items: center; gap: 14px; min-height: 0; }
+.field-group { margin-bottom: 16px; }
+.field-group:last-child { margin-bottom: 0; }
+.field-group .label { display: block; font-weight: 600; margin-bottom: 8px; }
+.radio-list.compact { display: flex; flex-wrap: wrap; gap: 8px; }
+.warn-note { margin: 8px 0 0; padding: 10px 12px; border-radius: 12px; background: rgba(255, 69, 58, .14); color: #ff8a80; font-weight: 550; }
+.profile-fields { margin-top: 12px; }
+.ic-amber { --icon-color: #ffb340; }

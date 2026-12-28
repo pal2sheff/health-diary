@@ -189,6 +189,27 @@ def test_push_subscribe_and_due(db):
     anon(db, "select hd_owner_logout(%s)", tok)
 
 
+def test_push_solaris_stops_after_five_weeks(db):
+    """Напоминания крема — только первые 5 недель (35 дней); у суппозиториев — до 12 недель."""
+    db.execute("select hd_set_vapid(%s, %s)", ("B" + "x" * 86, "y" * 43))
+    tok = anon(db, "select hd_owner_activate(%s)", "owner-code-for-tests")["token"]
+    c = cid()
+    s1 = sub()
+    anon(db, "select hd_push_subscribe(%s, %s, %s, %s)", c, s1, 0, "UTC")
+    save(db, c, sol())
+    due = lambda: [i for i in anon(db, "select hd_owner_push_due(%s)", tok)["items"] if i["endpoint"] == s1["endpoint"]]
+    for days, expect in [(14, True), (28, True), (35, True), (42, False), (84, False)]:
+        db.execute("update hd_participants set start_date = current_date - %s where client_hash = (select client_hash from hd_push where endpoint = %s)", (days, s1["endpoint"]))
+        db.execute("update hd_push set last_sent = null where endpoint = %s", (s1["endpoint"],))
+        db.execute("delete from hd_entries where filled_at = current_date")
+        got = due()
+        assert bool(got) is expect, (days, got)
+        if got:
+            assert got[0]["sex"] == "solaris" and got[0]["day"] == days
+    anon(db, "select hd_delete_all(%s, %s)", c, None)
+    anon(db, "select hd_owner_logout(%s)", tok)
+
+
 def test_push_validation_and_access(db):
     with pytest.raises(psycopg.errors.RaiseException):
         anon(db, "select hd_push_subscribe(%s, %s, %s, %s)", cid(), {"endpoint": "http://x", "keys": {}}, 20, "UTC")
@@ -340,3 +361,60 @@ def test_owner_hard_delete(db):
     anon(db, "select hd_owner_delete_entry(%s, %s)", tok, st["entries"][0]["id"])
     assert db.execute("select count(*) from hd_participants where id = %s", (st["profiles"][0]["id"],)).fetchone()[0] == 0
     anon(db, "select hd_owner_logout(%s)", tok)
+
+
+# ---------------------------------------------------------------- дневник «Крем SOLARIS»
+SOL_PROFILE = {"age_group": "40-44", "start_date": "2026-01-10",
+               "fields": {"skin_type": "dry", "conditions": ["melasma", "acne"], "allergy": "no"}}
+
+
+def sol(period="baseline", **data):
+    d = {"values": {"s_dryness": 6, "s_hydration": 4}, "na": [], "choices": {"outdoor": "lt1"}}
+    d.update(data)
+    return {"sex": "solaris", "profile": SOL_PROFILE, "period": period, "data": d}
+
+
+def test_solaris_profile_choices_and_state(db):
+    c = cid()
+    st = save(db, c, sol())
+    prof = st["profiles"][0]
+    assert prof["sex"] == "solaris" and prof["profile"] == {"skin_type": "dry", "conditions": ["acne", "melasma"], "allergy": "no"}
+    e = st["entries"][0]["data"]
+    assert e["choices"] == {"outdoor": "lt1"} and "supp_count" not in e and "menstrual_status" not in e
+    p = sol("w5", choices={"applied": "yes", "zones": ["neck", "face"], "continue": "yes", "likes": "Хорошая текстура"},
+            reactions=["c_redness"], overall="moderate", values={"s_texture": 8, "s_sunburn": 2})
+    st = save(db, c, p)
+    e2 = st["entries"][-1]["data"]
+    assert e2["choices"]["zones"] == ["face", "neck"] and e2["choices"]["likes"] == "Хорошая текстура" and e2["reactions"] == ["c_redness"]
+    # дневник суппозиториев сохраняет число свечей, крем — нет
+    st = save(db, c, payload("d3", supp_count=2))
+    assert st["entries"][-1]["data"]["supp_count"] == 2
+
+
+@pytest.mark.parametrize("bad", [
+    sol(choices={"applied": "maybe"}),
+    sol(choices={"zones": "face"}),
+    sol(choices={"unknown": "x"}),
+    sol("w6"),
+    sol(values={"f_dryness": 3}),
+    sol("d1", reactions=["headache"]),
+    {**sol(), "profile": {**SOL_PROFILE, "fields": {"skin_type": "scaly"}}},
+    {**sol(), "profile": {**SOL_PROFILE, "fields": {"conditions": "acne"}}},
+    {**sol(), "sex": "pirate"},
+])
+def test_solaris_validation(db, bad):
+    with pytest.raises(psycopg.errors.RaiseException):
+        save(db, cid(), bad)
+
+
+def test_solaris_owner_data_and_push_schedule(db):
+    c = cid()
+    save(db, c, sol())
+    tok = anon(db, "select hd_owner_activate(%s)", "owner-code-for-tests")["token"]
+    parts = anon(db, "select hd_owner_data(%s)", tok)["participants"]
+    mine = [p for p in parts if p["sex"] == "solaris"]
+    assert mine and mine[-1]["profile"]["skin_type"] == "dry"
+    # напоминания крема заканчиваются на 35-й день (5 недель), у суппозиториев — на 84-м
+    from datetime import date, timedelta
+    days = db.execute("select count(*) from hd_lists where kind = 'lastday' and sex = 'solaris' and id = '35'").fetchone()[0]
+    assert days == 1

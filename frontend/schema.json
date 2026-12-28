@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "ageGroups": [
     {"id": "18-24", "label": "18–24 года"},
     {"id": "25-29", "label": "25–29 лет"},
@@ -58,6 +58,7 @@
     "female": {
       "title": "Женское здоровье",
       "subtitle": "Вагинальные суппозитории",
+      "startLabel": "Дата начала применения свечей",
       "sections": [
         {
           "id": "symptoms",
@@ -91,6 +92,7 @@
         }
       ],
       "tolerability": {
+        "count": {"label": "Количество использованных свечей", "max": 50},
         "bloodPressure": false,
         "reactions": [
           {"id": "irritation", "label": "Раздражение после введения"},
@@ -104,6 +106,7 @@
     "male": {
       "title": "Мужское здоровье",
       "subtitle": "Ректальные суппозитории",
+      "startLabel": "Дата начала применения свечей",
       "sections": [
         {
           "id": "urinary",
@@ -152,6 +155,7 @@
         }
       ],
       "tolerability": {
+        "count": {"label": "Количество использованных свечей", "max": 50},
         "bloodPressure": true,
         "reactions": [
           {"id": "headache", "label": "Головная боль"},
@@ -160,6 +164,116 @@
           {"id": "nasal", "label": "Заложенность носа"},
           {"id": "myalgia", "label": "Боли в мышцах и пояснице"},
           {"id": "irritation", "label": "Раздражение после введения"}
+        ]
+      }
+    }
+    ,
+    "solaris": {
+      "title": "Крем SOLARIS",
+      "subtitle": "Дневная защита кожи лица, шеи и декольте",
+      "startLabel": "Дата начала применения крема",
+      "periods": ["baseline", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9", "d10", "d11", "d12", "d13", "d14", "w3", "w4", "w5", "extra"],
+      "profileFields": [
+            {"id": "skin_type", "label": "Тип кожи лица", "type": "single", "options": [{"id": "dry", "label": "Сухая"}, {"id": "normal", "label": "Нормальная"}, {"id": "oily", "label": "Жирная"}, {"id": "combo", "label": "Комбинированная"}, {"id": "sensitive", "label": "Чувствительная"}]},
+            {"id": "sun_reaction", "label": "Как кожа реагирует на солнце", "type": "single", "options": [{"id": "burn", "label": "Быстро краснею, почти не загораю"}, {"id": "burn_tan", "label": "Краснею, потом загораю"}, {"id": "tan", "label": "Загораю легко"}, {"id": "dark", "label": "Почти не краснею, загораю сильно"}]},
+            {"id": "conditions", "label": "Диагностированные проблемы кожи", "type": "multi", "options": [{"id": "acne", "label": "Акне"}, {"id": "rosacea", "label": "Розацеа"}, {"id": "melasma", "label": "Мелазма или пигментные пятна"}, {"id": "dermatitis", "label": "Дерматит"}, {"id": "other", "label": "Другое"}, {"id": "none", "label": "Нет"}]},
+            {"id": "spf_habit", "label": "Как часто раньше пользовались солнцезащитой", "type": "single", "options": [{"id": "never", "label": "Никогда"}, {"id": "sometimes", "label": "Иногда"}, {"id": "summer", "label": "Летом"}, {"id": "daily", "label": "Каждый день"}]},
+            {"id": "allergy", "label": "Аллергия на косметику или компоненты (витамины C и E, феруловая кислота, мелатонин)", "type": "single", "options": [{"id": "no", "label": "Нет"}, {"id": "yes", "label": "Есть"}, {"id": "unknown", "label": "Не знаю"}]},
+            {"id": "recent", "label": "Что применяли на лице за последние 2 недели", "type": "multi", "options": [{"id": "peel", "label": "Пилинги"}, {"id": "retinoid", "label": "Ретиноиды"}, {"id": "laser", "label": "Лазерные процедуры"}, {"id": "injections", "label": "Инъекции"}, {"id": "photosens", "label": "Препараты, повышающие чувствительность к солнцу"}, {"id": "none", "label": "Ничего из этого"}]}
+      ],
+      "fieldGroups": [
+        {"id": "use", "title": "Нанесение и условия дня"},
+        {"id": "final", "title": "Итог месяца", "only": ["w5"], "end": true}
+      ],
+      "fields": [
+            {"id": "applied", "short": "нанесено", "label": "Нанесли крем сегодня", "type": "single", "options": [{"id": "yes", "label": "Да"}, {"id": "no", "label": "Нет"}, {"id": "part", "label": "Частично"}], "group": "use", "exclude": ["baseline"]},
+            {"id": "times", "short": "раз", "label": "Сколько раз нанесли", "type": "single", "options": [{"id": "1", "label": "1 раз"}, {"id": "2", "label": "2 раза"}, {"id": "3", "label": "3 раза и более"}], "group": "use", "exclude": ["baseline"]},
+            {"id": "zones", "short": "зоны", "label": "На какие зоны наносили", "type": "multi", "options": [{"id": "face", "label": "Лицо"}, {"id": "neck", "label": "Шея"}, {"id": "decollete", "label": "Декольте"}], "group": "use", "exclude": ["baseline"]},
+            {"id": "outdoor", "short": "на улице", "label": "Сколько времени провели на улице", "type": "single", "options": [{"id": "none", "label": "Почти не выходила"}, {"id": "lt1", "label": "До 1 часа"}, {"id": "h13", "label": "1–3 часа"}, {"id": "gt3", "label": "Больше 3 часов"}], "group": "use"},
+            {"id": "other_protect", "short": "другая защита от солнца", "label": "Пользовались другой солнцезащитой (кроме крема SOLARIS)", "type": "single", "options": [{"id": "yes", "label": "Да"}, {"id": "no", "label": "Нет"}], "group": "use"},
+            {"id": "continue", "short": "продолжить пользоваться", "label": "Хотели бы продолжить пользоваться кремом", "type": "single", "options": [{"id": "yes", "label": "Да"}, {"id": "no", "label": "Нет"}, {"id": "unknown", "label": "Не знаю"}], "group": "final", "only": ["w5"]},
+            {"id": "recommend", "short": "порекомендует", "label": "Порекомендовали бы крем знакомым", "type": "single", "options": [{"id": "yes", "label": "Да"}, {"id": "no", "label": "Нет"}, {"id": "unknown", "label": "Не знаю"}], "group": "final", "only": ["w5"]},
+            {"id": "likes", "short": "отзыв", "label": "Что понравилось и что нет", "type": "text", "group": "final", "only": ["w5"], "max": 1000}
+      ],
+      "sections": [
+        {
+          "id": "skin_problems",
+          "title": "Что беспокоит",
+          "hint": "0 — проблемы нет, 10 — максимальная выраженность",
+          "better": "lower",
+          "items": [
+            {"id": "s_dryness", "label": "Сухость и стянутость кожи", "type": "scale"},
+            {"id": "s_peeling", "label": "Шелушение", "type": "scale"},
+            {"id": "s_dullness", "label": "Тусклость, «усталый» цвет лица", "type": "scale"},
+            {"id": "s_uneven", "label": "Неровный тон, пигментные пятна", "type": "scale"},
+            {"id": "s_wrinkles", "label": "Морщины и заломы", "type": "scale"},
+            {"id": "s_redness", "label": "Покраснение, раздражение (не связанное с солнцем)", "type": "scale"},
+            {"id": "s_shine", "label": "Жирный блеск к концу дня", "type": "scale"}
+          ]
+        },
+        {
+          "id": "skin_quality",
+          "title": "Качество кожи",
+          "hint": "0 — очень плохо, 10 — отлично",
+          "better": "higher",
+          "items": [
+            {"id": "s_hydration", "label": "Увлажнённость", "type": "scale"},
+            {"id": "s_firmness", "label": "Упругость и тонус", "type": "scale"},
+            {"id": "s_smooth", "label": "Гладкость", "type": "scale"},
+            {"id": "s_glow", "label": "Сияние и свежесть", "type": "scale"},
+            {"id": "s_comfort", "label": "Комфорт кожи в течение дня", "type": "scale"}
+          ]
+        },
+        {
+          "id": "skin_zones",
+          "title": "Общее состояние кожи по зонам",
+          "hint": "0 — очень плохое, 10 — отличное",
+          "better": "higher",
+          "items": [
+            {"id": "s_zone_face", "label": "Лицо", "type": "scale"},
+            {"id": "s_zone_neck", "label": "Шея", "type": "scale"},
+            {"id": "s_zone_decol", "label": "Декольте", "type": "scale"}
+          ]
+        },
+        {
+          "id": "sun",
+          "title": "После пребывания на солнце",
+          "hint": "0 — нет, 10 — сильное",
+          "note": "Оцените за сегодня; в первой анкете — за последние дни",
+          "better": "lower",
+          "na": "Сегодня я не была на солнце",
+          "items": [
+            {"id": "s_sunburn", "label": "Покраснение или ощущение «обгорания» после солнца", "type": "scale"}
+          ]
+        },
+        {
+          "id": "usability",
+          "title": "Удобство использования",
+          "hint": "0 — очень плохо, 10 — отлично",
+          "better": "higher",
+          "only": ["d1", "d2", "d3", "w5"],
+          "items": [
+            {"id": "s_texture", "label": "Приятная текстура, лёгкость нанесения", "type": "scale"},
+            {"id": "s_absorb", "label": "Быстро впитывается", "type": "scale"},
+            {"id": "s_nosticky", "label": "Нет липкости и жирной плёнки", "type": "scale"},
+            {"id": "s_scent", "label": "Запах", "type": "scale"},
+            {"id": "s_makeup", "label": "Держится под макияж", "type": "scale"}
+          ]
+        }
+      ],
+      "tolerability": {
+        "bloodPressure": false,
+        "reactions": [
+          {"id": "c_redness", "label": "Покраснение"},
+          {"id": "c_burning", "label": "Жжение или покалывание"},
+          {"id": "c_itching", "label": "Зуд"},
+          {"id": "c_peeling", "label": "Шелушение"},
+          {"id": "c_breakout", "label": "Высыпания или закупорка пор"},
+          {"id": "c_swelling", "label": "Отёчность"},
+          {"id": "c_eyes", "label": "Слезотечение или жжение в глазах"},
+          {"id": "c_film", "label": "Белый налёт, липкость, катышки"},
+          {"id": "c_pigment", "label": "Пигментные пятна после солнца"},
+          {"id": "c_allergic", "label": "Аллергическая реакция (сыпь, отёк)", "warn": "Если появилась аллергическая реакция, прекратите использование крема и обратитесь к врачу."}
         ]
       }
     }

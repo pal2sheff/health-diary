@@ -465,8 +465,25 @@ export function icon(name, opts = {}) {
   return `<span class="${cls}" aria-hidden="true">${svg}</span>`;
 }
 
-export const itemIcon = (id, opts) => icon(ICON_MAP.items[id], opts);
-export const sectionIcon = (id, opts) => icon(ICON_MAP.sections[id], opts);
-export const headingIcon = (title, opts) => icon(ICON_MAP.formHeadings[title], opts);
-export const reactionIcon = (id, opts) => icon(ICON_MAP.reactions[id], opts);
-export const diaryIcon = (sex, opts) => icon(ICON_MAP.diaries[sex], opts);
+// Соответствия для дневника «Крем SOLARIS»: только готовые значки из набора icons.js (новых значков нет).
+const ICON_MAP_SOLARIS = {
+  diaries: { solaris: "sparkles" },
+  sections: { skin_problems: "droplet-off", skin_quality: "droplet", skin_zones: "user-round", sun: "sunrise", usability: "smile" },
+  items: {
+    s_dryness: "droplet-off", s_peeling: "circle-dashed", s_dullness: "moon", s_uneven: "circle-dot", s_wrinkles: "waves",
+    s_redness: "flame", s_shine: "droplet", s_hydration: "droplets", s_firmness: "gauge", s_smooth: "fingerprint",
+    s_glow: "sparkles", s_comfort: "smile", s_zone_face: "user-round", s_zone_neck: "user-round", s_zone_decol: "user-round",
+    s_sunburn: "sunrise", s_texture: "fingerprint", s_absorb: "droplets", s_nosticky: "waves", s_scent: "wind", s_makeup: "sparkles",
+  },
+  formHeadings: { "Нанесение и условия дня": "sunrise", "Итог месяца": "circle-check", "Особенности кожи": "user-round" },
+  reactions: {
+    c_redness: "flame", c_burning: "zap", c_itching: "waves", c_peeling: "circle-dashed", c_breakout: "circle-dot",
+    c_swelling: "droplets", c_eyes: "droplet", c_film: "align-left", c_pigment: "sunrise", c_allergic: "circle-alert",
+  },
+};
+const pick = (group, key) => ICON_MAP[group][key] || ICON_MAP_SOLARIS[group][key];
+export const itemIcon = (id, opts) => icon(pick("items", id), opts);
+export const sectionIcon = (id, opts) => icon(pick("sections", id), opts);
+export const headingIcon = (title, opts) => icon(pick("formHeadings", title), opts);
+export const reactionIcon = (id, opts) => icon(pick("reactions", id), opts);
+export const diaryIcon = (sex, opts = {}) => icon(pick("diaries", sex), sex === "solaris" ? { ...opts, cls: `${opts.cls || ""} ic-amber`.trim() } : opts);

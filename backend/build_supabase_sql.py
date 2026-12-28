@@ -31,11 +31,22 @@ def lists_sql() -> str:
     rows += [("period", None, p["id"]) for p in SCHEMA["periods"]]
     rows += [("menstrual", None, m["id"]) for m in SCHEMA["menstrualStatus"]]
     rows += [("overall", None, o["id"]) for o in SCHEMA["overall"]]
-    items = []
+    day = {p["id"]: p.get("day") for p in SCHEMA["periods"]}
+    items, fields = [], []
     for sex, d in SCHEMA["diaries"].items():
+        rows.append(("diary", None, sex))
+        if d.get("periods"):  # дневник с собственным набором сроков (например, один месяц)
+            rows += [("dperiod", sex, pid) for pid in d["periods"]]
+            rows.append(("lastday", sex, str(max(day[pid] or 0 for pid in d["periods"]))))
         rows += [("reaction", sex, r["id"]) for r in d["tolerability"]["reactions"]]
         if d["tolerability"].get("bloodPressure"):
             rows.append(("bp", sex, "yes"))
+        if d["tolerability"].get("count"):
+            rows.append(("count", sex, str(d["tolerability"]["count"]["max"])))
+        for scope, flist in (("profile", d.get("profileFields", [])), ("entry", d.get("fields", []))):
+            for f in flist:
+                fields.append((sex, scope, f["id"], f["type"]))
+                rows += [("opt", sex, f"{scope}.{f['id']}.{o['id']}") for o in f.get("options", [])]
         for s in d["sections"]:
             for it in s["items"]:
                 maxv = 10 if it["type"] == "scale" else it.get("max", 100)
@@ -44,6 +55,9 @@ def lists_sql() -> str:
         f"({q(k)}, {q(s)}, {q(i)})" for k, s, i in rows) + ";\n"
     out += "insert into hd_items (id, sex, section, na, maxv) values\n  " + ",\n  ".join(
         f"({q(i)}, {q(s)}, {q(sec)}, {q(na)}, {q(m)})" for i, s, sec, na, m in items) + ";\n"
+    if fields:
+        out += "insert into hd_fields (sex, scope, id, kind) values\n  " + ",\n  ".join(
+            f"({q(a)}, {q(b)}, {q(c)}, {q(k)})" for a, b, c, k in fields) + ";\n"
     return out
 
 
@@ -72,7 +86,7 @@ on conflict (id) do nothing;
 create table if not exists hd_participants (
   id bigserial primary key,
   client_hash text not null,
-  sex text not null check (sex in ('female', 'male')),
+  sex text not null,
   age_group text not null,
   start_date date not null,
   cycle_day_at_start int,
@@ -80,6 +94,9 @@ create table if not exists hd_participants (
   updated_at timestamptz not null default now(),
   unique (client_hash, sex)
 );
+-- третий дневник (крем): допустимые значения проверяет hd_save по справочнику hd_lists
+alter table hd_participants drop constraint if exists hd_participants_sex_check;
+alter table hd_participants add column if not exists profile jsonb;
 create table if not exists hd_entries (
   id bigserial primary key,
   participant_id bigint not null references hd_participants(id) on delete cascade,
@@ -141,16 +158,18 @@ create table if not exists hd_restore (
 -- справочники из frontend/schema.json (пересоздаются при каждом запуске)
 drop table if exists hd_lists;
 drop table if exists hd_items;
+drop table if exists hd_fields;
 create table hd_lists (kind text not null, sex text, id text not null);
 create table hd_items (id text not null, sex text not null, section text not null, na boolean not null, maxv int not null,
                        primary key (sex, id));
+create table hd_fields (sex text not null, scope text not null, id text not null, kind text not null, primary key (sex, scope, id));
 __LISTS__
 
 -- закрываем прямой доступ к таблицам
 do $$
 declare t text;
 begin
-  foreach t in array array['hd_config','hd_participants','hd_entries','hd_owner_tokens','hd_owner_attempts','hd_lists','hd_items','hd_push','hd_restore','hd_recovery'] loop
+  foreach t in array array['hd_config','hd_participants','hd_entries','hd_owner_tokens','hd_owner_attempts','hd_lists','hd_items','hd_fields','hd_push','hd_restore','hd_recovery'] loop
     execute format('alter table %I enable row level security', t);
     execute format('revoke all on table %I from public', t);
     if exists (select 1 from pg_roles where rolname = 'anon') then
@@ -195,6 +214,36 @@ end $$;
 create or replace function hd__text(v jsonb) returns text language sql immutable as $$
   select case when v is null or jsonb_typeof(v) <> 'string' then '' else left(btrim(v #>> '{}'), 1000) end $$;
 
+-- Ответы на вопросы с вариантами (профиль участницы и поля записи): значения только из справочника.
+create or replace function hd__fields(p_sex text, p_scope text, p jsonb) returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare o jsonb := '{}'::jsonb; k text; v jsonb; f hd_fields; x text;
+begin
+  if p is null or jsonb_typeof(p) = 'null' then return o; end if;
+  if jsonb_typeof(p) <> 'object' then perform hd__err('Некорректные ответы'); end if;
+  for k, v in select * from jsonb_each(p) loop
+    select * into f from hd_fields where sex = p_sex and scope = p_scope and id = k;
+    if not found then perform hd__err('Неизвестный вопрос: ' || k); end if;
+    continue when jsonb_typeof(v) = 'null' or v = '""'::jsonb or v = '[]'::jsonb;
+    if f.kind = 'text' then
+      x := hd__text(v);
+      if x <> '' then o := o || jsonb_build_object(k, x); end if;
+    elsif f.kind = 'single' then
+      if jsonb_typeof(v) <> 'string' or not hd__in('opt', p_sex, p_scope || '.' || k || '.' || (v #>> '{}')) then
+        perform hd__err('Некорректный ответ: ' || k);
+      end if;
+      o := o || jsonb_build_object(k, v);
+    else
+      if jsonb_typeof(v) <> 'array' or jsonb_array_length(v) > 20 then perform hd__err('Некорректный ответ: ' || k); end if;
+      for x in select jsonb_array_elements_text(v) loop
+        if not hd__in('opt', p_sex, p_scope || '.' || k || '.' || x) then perform hd__err('Некорректный ответ: ' || k); end if;
+      end loop;
+      o := o || jsonb_build_object(k, (select jsonb_agg(distinct e order by e) from jsonb_array_elements_text(v) e));
+    end if;
+  end loop;
+  return o;
+end $$;
+
 create or replace function hd__profile(p_sex text, p jsonb) returns jsonb
 language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare d date;
@@ -211,7 +260,8 @@ begin
   return jsonb_build_object(
     'age_group', p->>'age_group',
     'start_date', d,
-    'cycle_day_at_start', case when p_sex = 'female' then hd__int(p->'cycle_day_at_start', 1, 90, 'день цикла') end);
+    'cycle_day_at_start', case when p_sex = 'female' then hd__int(p->'cycle_day_at_start', 1, 90, 'день цикла') end,
+    'fields', hd__fields(p_sex, 'profile', p->'fields'));
 end $$;
 
 create or replace function hd__data(p_sex text, p_period text, d jsonb) returns jsonb
@@ -240,6 +290,9 @@ begin
     out_vals := out_vals || jsonb_build_object(k, hd__int(v, 0, it.maxv, k));
   end loop;
   res := jsonb_build_object('values', out_vals, 'na', na, 'notes', hd__text(d->'notes'));
+  if exists (select 1 from hd_fields f where f.sex = p_sex and f.scope = 'entry') then
+    res := res || jsonb_build_object('choices', hd__fields(p_sex, 'entry', d->'choices'));
+  end if;
   if p_sex = 'female' then
     if d->>'menstrual_status' is not null and not hd__in('menstrual', null, d->>'menstrual_status') then
       perform hd__err('Некорректный менструальный статус');
@@ -256,8 +309,11 @@ begin
     if d->>'overall' is not null and not hd__in('overall', null, d->>'overall') then
       perform hd__err('Некорректная общая оценка');
     end if;
+    if exists (select 1 from hd_lists where kind = 'count' and sex = p_sex) then
+      res := res || jsonb_build_object('supp_count', hd__int(d->'supp_count', 0,
+        (select id::int from hd_lists where kind = 'count' and sex = p_sex), 'количество'));
+    end if;
     res := res || jsonb_build_object(
-      'supp_count', hd__int(d->'supp_count', 0, 50, 'количество свечей'),
       'reactions', coalesce((select jsonb_agg(distinct e order by e) from jsonb_array_elements_text(r) e), '[]'::jsonb),
       'other_reactions', hd__text(d->'other_reactions'),
       'overall', d->>'overall');
@@ -275,7 +331,7 @@ language sql stable security definer set search_path = public, pg_temp as $$
   select jsonb_build_object(
     'profiles', coalesce((select jsonb_agg(jsonb_build_object(
         'id', p.id, 'sex', p.sex, 'age_group', p.age_group, 'start_date', p.start_date,
-        'cycle_day_at_start', p.cycle_day_at_start) order by p.id)
+        'cycle_day_at_start', p.cycle_day_at_start, 'profile', p.profile) order by p.id)
       from hd_participants p where p.client_hash = p_hash), '[]'::jsonb),
     'entries', coalesce((select jsonb_agg(jsonb_build_object(
         'id', e.id, 'participant_id', e.participant_id, 'sex', p.sex, 'period', e.period,
@@ -305,18 +361,22 @@ begin
     if not found then perform hd__err('Запись не найдена'); end if;
   else
     v_sex := p_payload->>'sex';
-    if v_sex is null or v_sex not in ('female', 'male') then perform hd__err('Не выбран тип дневника'); end if;
+    if v_sex is null or not hd__in('diary', null, v_sex) then perform hd__err('Не выбран тип дневника'); end if;
   end if;
   v_period := p_payload->>'period';
   if not hd__in('period', null, v_period) then perform hd__err('Выберите период заполнения'); end if;
+  if exists (select 1 from hd_lists where kind = 'dperiod' and sex = v_sex) and not hd__in('dperiod', v_sex, v_period) then
+    perform hd__err('Этот срок не предусмотрен для выбранного дневника');
+  end if;
   prof := hd__profile(v_sex, p_payload->'profile');
   dat := hd__data(v_sex, v_period, p_payload->'data');
 
-  insert into hd_participants (client_hash, sex, age_group, start_date, cycle_day_at_start)
-  values (h, v_sex, prof->>'age_group', (prof->>'start_date')::date, (prof->>'cycle_day_at_start')::int)
+  insert into hd_participants (client_hash, sex, age_group, start_date, cycle_day_at_start, profile)
+  values (h, v_sex, prof->>'age_group', (prof->>'start_date')::date, (prof->>'cycle_day_at_start')::int,
+          case when prof->'fields' = '{}'::jsonb then null else prof->'fields' end)
   on conflict (client_hash, sex) do update
     set age_group = excluded.age_group, start_date = excluded.start_date,
-        cycle_day_at_start = excluded.cycle_day_at_start, updated_at = now()
+        cycle_day_at_start = excluded.cycle_day_at_start, profile = excluded.profile, updated_at = now()
   returning id into pid;
 
   if p_entry_id is not null then
@@ -603,7 +663,7 @@ begin
   return jsonb_build_object(
     'participants', coalesce((select jsonb_agg(jsonb_build_object(
         'id', id, 'sex', sex, 'age_group', age_group, 'start_date', start_date,
-        'cycle_day_at_start', cycle_day_at_start, 'deleted_at', deleted_at) order by id) from hd_participants), '[]'::jsonb),
+        'cycle_day_at_start', cycle_day_at_start, 'profile', profile, 'deleted_at', deleted_at) order by id) from hd_participants), '[]'::jsonb),
     'entries', coalesce((select jsonb_agg(jsonb_build_object(
         'id', id, 'participant_id', participant_id, 'period', period, 'filled_at', filled_at,
         'data', data, 'created_at', created_at, 'updated_at', updated_at,
@@ -645,7 +705,8 @@ begin
         where extract(hour from t.lt) >= s.hour
           and (s.last_sent is null or s.last_sent < t.lt::date)
           and ((t.lt::date - p.start_date) between 0 and 14
-               or ((t.lt::date - p.start_date) between 15 and 84 and (t.lt::date - p.start_date) % 7 = 0))
+               or ((t.lt::date - p.start_date) between 15 and coalesce((select l.id::int from hd_lists l where l.kind = 'lastday' and l.sex = p.sex), 84)
+               and (t.lt::date - p.start_date) % 7 = 0))
           and not exists (select 1 from hd_entries e where e.participant_id = p.id and e.filled_at = t.lt::date)
         order by s.id, p.sex
       ) q), '[]'::jsonb));

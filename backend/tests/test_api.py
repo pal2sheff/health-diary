@@ -37,7 +37,7 @@ def test_static_and_headers(client):
     r = client.get("/")
     assert r.status_code == 200 and "Дневник исследования" in r.text
     assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
-    assert client.get("/schema.json").json()["version"] == 2
+    assert client.get("/schema.json").json()["version"] == 3
 
 
 def test_requires_client_id(client):
@@ -150,9 +150,17 @@ def test_backup(client):
 
 def test_seed_generator():
     from backend.seed_demo import generate
-    d = generate(n_female=5, n_male=5)
-    assert len(d["participants"]) == 10
+    d = generate(n_female=5, n_male=5, n_solaris=4)
+    assert len(d["participants"]) == 14
     assert all(e["period"] for e in d["entries"])
+    # вымышленные данные проходят ту же проверку, что и настоящие анкеты
+    import backend.app as srv
+    by_id = {p["id"]: p for p in d["participants"]}
+    for e in d["entries"]:
+        p = by_id[e["participant_id"]]
+        srv.validate_entry({"sex": p["sex"], "period": e["period"], "profile": {
+            "age_group": p["age_group"], "start_date": p["start_date"], "cycle_day_at_start": p["cycle_day_at_start"],
+            "fields": p.get("profile") or {}}, "data": e["data"]})
 
 
 def test_restore_and_merge(client):
@@ -225,3 +233,56 @@ def test_owner_hard_delete(client):
     pid = client.post("/api/entries", json=female_payload(), headers=hdr()).json()["profiles"][0]["id"]
     assert client.delete(f"/api/owner/participants/{pid}", headers=oh).json() == {"ok": True}
     assert client.delete(f"/api/owner/participants/{pid}", headers=oh).status_code == 404
+
+
+# ---------------------------------------------------------------- дневник «Крем SOLARIS»
+SOL_PROFILE = {"age_group": "40-44", "start_date": "2026-01-10",
+               "fields": {"skin_type": "dry", "conditions": ["acne", "melasma"], "allergy": "no"}}
+
+
+def solaris_payload(period="baseline", **data):
+    d = {"values": {"s_dryness": 6, "s_hydration": 4}, "na": [], "choices": {"outdoor": "lt1"}}
+    d.update(data)
+    return {"sex": "solaris", "profile": SOL_PROFILE, "period": period, "data": d}
+
+
+def test_solaris_profile_choices_and_state(client):
+    h = hdr()
+    r = client.post("/api/entries", json=solaris_payload(), headers=h)
+    assert r.status_code == 200, r.text
+    st = client.get("/api/me", headers=h).json()
+    prof = st["profiles"][0]
+    assert prof["sex"] == "solaris" and prof["profile"]["skin_type"] == "dry" and prof["profile"]["conditions"] == ["acne", "melasma"]
+    e = st["entries"][0]
+    assert e["data"]["choices"] == {"outdoor": "lt1"} and "supp_count" not in e["data"] and "menstrual_status" not in e["data"]
+    # следующая анкета: нанесение, зоны, реакции, итоговые вопросы только в w5
+    p = solaris_payload("w5", choices={"applied": "yes", "zones": ["neck", "face"], "continue": "yes", "likes": "Хорошая текстура"},
+                        reactions=["c_redness"], overall="moderate", values={"s_texture": 8, "s_sunburn": 2}, na=[])
+    assert client.post("/api/entries", json=p, headers=h).status_code == 200
+    e2 = client.get("/api/me", headers=h).json()["entries"][-1]["data"]
+    assert e2["choices"]["zones"] == ["face", "neck"] and e2["choices"]["likes"] == "Хорошая текстура" and e2["reactions"] == ["c_redness"]
+
+
+def test_solaris_validation(client):
+    h = hdr()
+    bad = [
+        solaris_payload(choices={"applied": "maybe"}),                       # нет такого варианта
+        solaris_payload(choices={"zones": "face"}),                          # множественный выбор — список
+        solaris_payload(choices={"unknown": "x"}),                           # нет такого вопроса
+        solaris_payload("w6"),                                               # срок вне месяца
+        solaris_payload(values={"f_dryness": 3}),                            # показатель другого дневника
+        solaris_payload("d1", reactions=["headache"]),                       # реакция другого дневника
+        {**solaris_payload(), "profile": {**SOL_PROFILE, "fields": {"skin_type": "scaly"}}},
+        {**solaris_payload(), "profile": {**SOL_PROFILE, "fields": {"conditions": "acne"}}},
+    ]
+    for p in bad:
+        assert client.post("/api/entries", json=p, headers=h).status_code == 400, p
+    # профиль и поля остаются необязательными, а «Не применимо» работает по разделу
+    ok = solaris_payload(na=["sun"], values={"s_sunburn": 5})
+    ok["profile"] = {"age_group": "40-44", "start_date": "2026-01-10"}
+    r = client.post("/api/entries", json=ok, headers=h)
+    assert r.status_code == 200
+    assert client.get("/api/me", headers=h).json()["entries"][0]["data"]["values"].get("s_sunburn") is None
+    # дневник суппозиториев по-прежнему хранит число использованных свечей
+    r = client.post("/api/entries", json=female_payload("d3", supp_count=2), headers=h)
+    assert r.status_code == 200

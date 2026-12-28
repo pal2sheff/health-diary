@@ -53,11 +53,12 @@ async function disablePush() {
   try { await api.pushUnsubscribe(sub.endpoint); } finally { await sub.unsubscribe(); }
 }
 
-// Сроки анкет: 0–14 день ежедневно, затем раз в неделю до 12 недель.
-export function reminderDays() {
+// Сроки анкет: 0–14 день ежедневно, затем раз в неделю до 12 недель (у крема — до 5 недель).
+export const LAST_WEEK = { solaris: 5 };
+export function reminderDays(sex) {
   const days = [];
   for (let d = 0; d <= 14; d++) days.push(d);
-  for (let w = 3; w <= 12; w++) days.push(w * 7);
+  for (let w = 3; w <= (LAST_WEEK[sex] || 12); w++) days.push(w * 7);
   return days;
 }
 
@@ -69,7 +70,7 @@ export function buildIcs(startIso, hour, sex) {
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Health diary//RU", "CALSCALE:GREGORIAN", "METHOD:PUBLISH"];
   let n = 0;
-  for (const d of reminderDays()) {
+  for (const d of reminderDays(sex)) {
     const dt = new Date(start);
     dt.setDate(dt.getDate() + d);
     const ymd = `${dt.getFullYear()}${pad(dt.getMonth() + 1)}${pad(dt.getDate())}`;

@@ -1,29 +1,38 @@
 // Экспорт обезличенных данных в CSV и Excel (.xlsx) без внешних библиотек.
-import { indicators, daysBetween, sortEntries, overallLabel } from "./calc.js";
+import { indicators, daysBetween, sortEntries, overallLabel, diaryIds } from "./calc.js";
 
 export function buildRows(schema, participants) {
-  const sexLabel = { female: "Ж", male: "М" };
+  const sexLabel = { female: "Ж", male: "М", solaris: "Крем SOLARIS" };
+  const pre = { female: "Ж", male: "М", solaris: "SOLARIS" };
+  const ids = diaryIds(schema);
   const age = Object.fromEntries(schema.ageGroups.map((a) => [a.id, a.label]));
   const per = Object.fromEntries(schema.periods.map((p) => [p.id, p.label]));
   const ms = Object.fromEntries(schema.menstrualStatus.map((m) => [m.id, m.label]));
-  const items = [...indicators(schema, "female"), ...indicators(schema, "male")];
+  const items = ids.flatMap((sex) => indicators(schema, sex));
   const naSections = [];
-  for (const sex of ["female", "male"]) {
+  for (const sex of ids) {
     for (const s of schema.diaries[sex].sections) if (s.na) naSections.push({ sex, id: s.id, title: s.title });
   }
   const reactions = [];
   const seen = new Set();
-  for (const sex of ["female", "male"]) {
+  for (const sex of ids) {
     for (const r of schema.diaries[sex].tolerability.reactions) {
       if (!seen.has(r.id)) { seen.add(r.id); reactions.push(r); }
     }
   }
 
+  // вопросы с вариантами: профиль участницы и поля записи (у крема)
+  const optLabel = (f, v) => (Array.isArray(v) ? v : [v]).map((x) => (f.options || []).find((o) => o.id === x)?.label || x).join("; ");
+  const profCols = ids.flatMap((sex) => (schema.diaries[sex].profileFields || []).map((f) => ({ sex, ...f })));
+  const fieldCols = ids.flatMap((sex) => (schema.diaries[sex].fields || []).map((f) => ({ sex, ...f })));
+
   const header = [
     "Участник", "Пол", "Возрастная группа", "Дата начала применения", "День цикла при начале",
     "Период", "Дата заполнения", "День применения", "Менструальный статус", "День текущего цикла",
-    ...items.map((i) => `${i.sex === "female" ? "Ж" : "М"}: ${i.label}`),
-    ...naSections.map((s) => `${s.sex === "female" ? "Ж" : "М"}: ${s.title} — не применимо`),
+    ...profCols.map((f) => `${pre[f.sex]}: ${f.label} (исходно)`),
+    ...fieldCols.map((f) => `${pre[f.sex]}: ${f.label}`),
+    ...items.map((i) => `${pre[i.sex]}: ${i.label}`),
+    ...naSections.map((s) => `${pre[s.sex]}: ${s.title} — не применимо`),
     "Использовано свечей (сутки — в первые 14 дней, неделя — далее)", "АД систолическое", "АД диастолическое",
     ...reactions.map((r) => r.label), "Другие нежелательные реакции", "Общая оценка", "Замечания", "Удалено участником",
   ];
@@ -37,6 +46,8 @@ export function buildRows(schema, participants) {
         p.id, sexLabel[p.sex], age[p.age_group] || p.age_group, p.start_date, p.cycle_day_at_start ?? "",
         per[e.period] || e.period, e.filled_at, daysBetween(p.start_date, e.filled_at),
         d.menstrual_status ? ms[d.menstrual_status] : "", d.cycle_day ?? "",
+        ...profCols.map((f) => { const v = f.sex === p.sex && p.profile ? p.profile[f.id] : undefined; return v === undefined ? "" : optLabel(f, v); }),
+        ...fieldCols.map((f) => { const v = f.sex === p.sex && d.choices ? d.choices[f.id] : undefined; return v === undefined ? "" : f.type === "text" ? v : optLabel(f, v); }),
         ...items.map((i) => {
           if (i.sex !== p.sex) return "";
           if (na.includes(i.section)) return "н/п";

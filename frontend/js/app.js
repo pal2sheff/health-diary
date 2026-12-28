@@ -49,6 +49,7 @@ const periodOf = (id) => state.schema.periods.find((p) => p.id === id) || { labe
 const ageLabel = (id) => (state.schema.ageGroups.find((a) => a.id === id) || {}).label || id;
 const profileOf = (sex) => state.mine.profiles.find((p) => p.sex === sex);
 const entriesOf = (sex) => state.mine.entries.filter((e) => e.sex === sex);
+const SEX_SHORT = { female: "Ж", male: "М", solaris: "Крем" };
 const STATUS_WORD = { better: "улучшение", same: "без изменений", worse: "ухудшение" };
 const accentColor = (sex) => getComputedStyle(document.body).getPropertyValue(sex ? `--${sex}` : "--text").trim() || "#38414d";
 
@@ -104,7 +105,7 @@ function setTabs(active) {
   });
 }
 function setTheme(sex) {
-  document.body.classList.remove("female", "male", "owner");
+  document.body.classList.remove("female", "male", "solaris", "owner");
   if (sex) document.body.classList.add(sex);
 }
 function destroyCharts() {
@@ -215,7 +216,7 @@ function memoInfo() {
   const ps = state.mine.profiles;
   return {
     diaries: ps.map((p) => ({ title: state.schema.diaries[p.sex].title, number: p.id, start: p.start_date })),
-    accent: ps.length === 1 ? (ps[0].sex === "female" ? "#8d3f52" : "#3c5d8a") : "#38414d",
+    accent: ps.length === 1 ? ({ female: "#8d3f52", male: "#3c5d8a", solaris: "#9a6a12" }[ps[0].sex] || "#38414d") : "#38414d",
   };
 }
 
@@ -275,10 +276,10 @@ function renderHome() {
     ${storageAvailable() ? "" : '<div class="note warn">Браузер не разрешает сохранять данные (возможно, включён приватный режим). История может не сохраниться.</div>'}
   </div>`;
   // первый выбор дневника — с подтверждением
-  $app.querySelectorAll(".choice-btn.female, .choice-btn.male").forEach((a) => a.addEventListener("click", async (ev) => {
+  $app.querySelectorAll(".choice-btn.female, .choice-btn.male, .choice-btn.solaris").forEach((a) => a.addEventListener("click", async (ev) => {
     if (diaryLocked()) return;
     ev.preventDefault();
-    const sex = a.classList.contains("female") ? "female" : "male";
+    const sex = Object.keys(state.schema.diaries).find((k) => a.classList.contains(k));
     const ok = await askConfirm(`Вы выбрали «${state.schema.diaries[sex].title}». Подтвердите выбор: после этого на главном экране останется только этот дневник.`, "Подтвердить", "");
     if (!ok) return;
     setChosen(sex);
@@ -324,14 +325,14 @@ function renderHome() {
 }
 
 // ------------------------------------------------------------------ анкета
-function suggestPeriod(entries, startIso, editingId) {
+function suggestPeriod(entries, startIso, editingId, sex) {
   // Первые 14 дней — ежедневные анкеты, затем еженедельные.
   const others = entries.filter((e) => e.id !== editingId);
   const filled = new Set(others.map((e) => e.period));
   const days = C.daysBetween(startIso, todayIso());
   if (!others.length && days <= 1) return "baseline";
   if (days <= 0) return filled.has("baseline") ? "extra" : "baseline";
-  const candidates = state.schema.periods.filter((p) => p.day && (days > 14 ? p.day > 14 : p.day <= 14));
+  const candidates = C.periodsOf(state.schema, sex).filter((p) => p.day && (days > 14 ? p.day > 14 : p.day <= 14));
   let best = null;
   for (const p of candidates) {
     if (!best || Math.abs(p.day - days) < Math.abs(best.day - days)) best = p;
@@ -352,6 +353,27 @@ function countHtml(item, value) {
   return `<div class="scale-item"><div class="q"><label for="c-${item.id}">${esc(item.label)}</label></div>
     <div class="bp"><input type="number" inputmode="numeric" min="0" max="${item.max}" step="1" id="c-${item.id}" data-count="${item.id}" value="${value ?? ""}">
     <span class="muted small">${esc(item.unit || "")}</span></div></div>`;
+}
+
+// условия показа блока: data-only / data-exclude (по сроку заполнения)
+const condAttrs = (x) => `${x.only ? `data-only="${x.only.join(",")}"` : ""} ${x.exclude ? `data-exclude="${x.exclude.join(",")}"` : ""}`;
+const condMet = (el, period) => {
+  const only = el.dataset.only, excl = el.dataset.exclude;
+  return (!only || only.split(",").includes(period)) && (!excl || !excl.split(",").includes(period));
+};
+// Вопрос с вариантами: кнопки-«чипсы». single — один ответ (повторное нажатие снимает), multi — несколько,
+// text — свободный ответ. scope: "pf" — профиль участницы, "ch" — поле записи.
+function choiceHtml(fd, value, scope) {
+  const lbl = `<span class="label" id="fl-${scope}-${fd.id}">${esc(fd.label)}</span>`;
+  if (fd.type === "text") {
+    return `<div class="field-group" data-field="${fd.id}" ${condAttrs(fd)}><label class="label" for="ft-${fd.id}">${esc(fd.label)}</label>
+      <textarea id="ft-${fd.id}" data-chtext="${fd.id}" maxlength="${fd.max || 1000}">${esc(value || "")}</textarea></div>`;
+  }
+  const on = (id) => (fd.type === "multi" ? value instanceof Set && value.has(id) : value === id);
+  const chips = fd.options.map((o) =>
+    `<button type="button" class="chip" data-${scope}="${fd.id}" data-opt="${o.id}" aria-pressed="${on(o.id)}">${esc(o.label)}</button>`).join("");
+  return `<div class="field-group" data-field="${fd.id}" ${condAttrs(fd)} role="group" aria-labelledby="fl-${scope}-${fd.id}">${lbl}
+    <div class="radio-list compact">${chips}</div></div>`;
 }
 
 function renderForm(sexArg, editId) {
@@ -383,9 +405,13 @@ function renderForm(sexArg, editId) {
     menstrual_status: entry ? d.menstrual_status ?? null : lastFemale ? lastFemale.data.menstrual_status : null,
     overall: d.overall ?? null,
     reactions: new Set(d.reactions || []),
+    // вопросы с вариантами: профиль участницы и поля записи (у крема)
+    pf: Object.fromEntries(Object.entries((profile && profile.profile) || {}).map(([k, v]) => [k, Array.isArray(v) ? new Set(v) : v])),
+    ch: Object.fromEntries(Object.entries(d.choices || {}).map(([k, v]) => [k, Array.isArray(v) ? new Set(v) : v])),
   };
+  const periodsList = C.periodsOf(schema, sex);
   const startDefault = profile ? profile.start_date : todayIso();
-  let period = entry ? entry.period : suggestPeriod(entries, startDefault);
+  let period = entry ? entry.period : suggestPeriod(entries, startDefault, null, sex);
   let periodTouched = !!entry;
   const filled = new Set(entries.filter((e) => !entry || e.id !== entry.id).map((e) => e.period));
 
@@ -395,11 +421,12 @@ function renderForm(sexArg, editId) {
     <div class="row2">
       <div class="field"><label for="age">Возрастная группа</label>
         <select id="age" required><option value="">Выберите…</option>${ageOpts}</select></div>
-      <div class="field"><label for="start">Дата начала применения свечей</label>
+      <div class="field"><label for="start">${esc(diary.startLabel || "Дата начала применения")}</label>
         <input type="date" id="start" required value="${esc(startDefault)}"></div>
     </div>
     ${sex === "female" ? `<div class="field"><label for="cstart">День менструального цикла на момент начала применения</label>
-      <input type="number" inputmode="numeric" id="cstart" min="1" max="90" value="${profile && profile.cycle_day_at_start != null ? profile.cycle_day_at_start : ""}"></div>` : ""}`;
+      <input type="number" inputmode="numeric" id="cstart" min="1" max="90" value="${profile && profile.cycle_day_at_start != null ? profile.cycle_day_at_start : ""}"></div>` : ""}
+    ${(diary.profileFields || []).length ? `<div class="profile-fields">${diary.profileFields.map((fd) => choiceHtml(fd, f.pf[fd.id], "pf")).join("")}</div>` : ""}`;
 
   const profileBlock = profile
     ? `<div class="kv"><span>Возраст: <b>${esc(ageLabel(profile.age_group))}</b></span>
@@ -407,7 +434,7 @@ function renderForm(sexArg, editId) {
        <details class="profile-edit"><summary>Изменить исходные данные</summary>${profileFields}</details>`
     : profileFields;
 
-  const periodOpts = schema.periods.map((p) =>
+  const periodOpts = periodsList.map((p) =>
     `<option value="${p.id}" ${p.id === period ? "selected" : ""}>${esc(p.label)}${filled.has(p.id) && p.id !== "extra" ? " — уже заполнено" : ""}</option>`).join("");
 
   const msChips = schema.menstrualStatus.map((m) =>
@@ -416,12 +443,23 @@ function renderForm(sexArg, editId) {
   const sectionsHtml = diary.sections.map((s) => {
     const isNa = f.na.has(s.id);
     const items = s.items.map((it) => (it.type === "scale" ? scaleHtml(it, f.values[it.id]) : countHtml(it, f.values[it.id]))).join("");
-    return `<section class="card">
+    return `<section class="card" data-sec="${s.id}" ${condAttrs(s)}>
       ${head(sectionIcon(s.id, { size: "tile" }), s.title)}
+      ${s.note ? `<p class="hint">${esc(s.note)}</p>` : ""}
       ${s.na ? `<label class="check na"><input type="checkbox" data-na="${s.id}" ${isNa ? "checked" : ""}><span>${esc(s.na)}</span></label>` : ""}
       <div data-section="${s.id}" class="${isNa ? "disabled-block" : ""}">${items}</div>
     </section>`;
   }).join("");
+
+  const groupCard = (g) => {
+    const fds = (diary.fields || []).filter((fd) => fd.group === g.id);
+    return `<section class="card" data-fgroup="${g.id}" ${condAttrs(g)}>
+      ${head(headingIcon(g.title, { size: "tile" }), g.title)}
+      ${fds.map((fd) => choiceHtml(fd, f.ch[fd.id], "ch")).join("")}
+    </section>`;
+  };
+  const groupsTop = (diary.fieldGroups || []).filter((g) => !g.end).map(groupCard).join("");
+  const groupsEnd = (diary.fieldGroups || []).filter((g) => g.end).map(groupCard).join("");
 
   const tol = diary.tolerability;
   const reactionsHtml = tol.reactions.map((r) =>
@@ -455,16 +493,18 @@ function renderForm(sexArg, editId) {
       </section>` : ""}
 
       ${sectionsHtml}
+      ${groupsTop}
 
       <section class="card" data-follow>
         ${head(headingIcon("Переносимость", { size: "tile" }), "Переносимость")}
-        <div class="field"><label for="supp" id="supp-label">Количество использованных свечей</label>
-          <input type="number" inputmode="numeric" id="supp" min="0" max="50" value="${d.supp_count ?? ""}"></div>
+        ${tol.count ? `<div class="field"><label for="supp" id="supp-label">${esc(tol.count.label)}</label>
+          <input type="number" inputmode="numeric" id="supp" min="0" max="${tol.count.max}" value="${d.supp_count ?? ""}"></div>` : ""}
         ${tol.bloodPressure ? `<div class="field"><span class="label hd-heading">${headingIcon("Артериальное давление", { size: "small" })}<span>Артериальное давление, если измерялось</span></span>
           <div class="bp"><input type="number" inputmode="numeric" id="bps" min="60" max="260" placeholder="верхнее" aria-label="Систолическое" value="${d.bp_sys ?? ""}">
           <span>/</span><input type="number" inputmode="numeric" id="bpd" min="30" max="160" placeholder="нижнее" aria-label="Диастолическое" value="${d.bp_dia ?? ""}">
           <span class="muted small">мм рт. ст.</span></div></div>` : ""}
-        <div class="field"><span class="label hd-heading">${headingIcon("Нежелательные реакции", { size: "small" })}<span>Отметьте, если наблюдалось</span></span>${reactionsHtml}</div>
+        <div class="field"><span class="label hd-heading">${headingIcon("Нежелательные реакции", { size: "small" })}<span>Отметьте, если наблюдалось</span></span>${reactionsHtml}
+          <p class="warn-note" id="reaction-warn" role="alert" hidden></p></div>
         <div class="field"><label for="other">Другие нежелательные реакции</label>
           <input type="text" id="other" maxlength="500" placeholder="Если были — кратко опишите" value="${esc(d.other_reactions || "")}"></div>
       </section>
@@ -473,6 +513,8 @@ function renderForm(sexArg, editId) {
         ${head(headingIcon("Общая оценка", { size: "tile" }), "Общая оценка")}
         <div class="radio-list">${overallHtml}</div>
       </section>
+
+      ${groupsEnd}
 
       <section class="card">
         ${head(headingIcon("Дополнительные замечания", { size: "tile" }), "Дополнительные замечания")}
@@ -493,7 +535,7 @@ function renderForm(sexArg, editId) {
     const days = $start.value ? C.daysBetween(startIso, filledAt) : null;
     document.getElementById("dur").textContent = fmtDuration(days);
     if (!periodTouched) {
-      period = suggestPeriod(entries, startIso, entry && entry.id);
+      period = suggestPeriod(entries, startIso, entry && entry.id, sex);
       $period.value = period;
     }
     period = $period.value;
@@ -502,8 +544,14 @@ function renderForm(sexArg, editId) {
     else if (filled.has(period) && period !== "extra") hint.textContent = "Анкета за этот период уже заполнена. Новая запись будет добавлена, в расчётах учитывается последняя.";
     else hint.textContent = "";
     form.querySelectorAll("[data-follow]").forEach((el) => (el.hidden = period === "baseline"));
+    form.querySelectorAll("[data-only], [data-exclude]").forEach((el) => { el.hidden = !condMet(el, period); });
+    // карточка группы полей скрыта, если в этот срок в ней нет ни одного вопроса
+    form.querySelectorAll("[data-fgroup]").forEach((card) => {
+      if (condMet(card, period)) card.hidden = ![...card.querySelectorAll("[data-field]")].some((x) => !x.hidden);
+    });
     const pd = (state.schema.periods.find((p) => p.id === period) || {}).day;
-    document.getElementById("supp-label").textContent = "Количество использованных свечей " +
+    const suppLabel = document.getElementById("supp-label");
+    if (suppLabel) suppLabel.textContent = tol.count.label + " " +
       (pd && pd <= 14 ? "за прошедшие сутки" : pd ? "за прошедшую неделю" : "с прошлой анкеты");
   }
   function refreshCycle() {
@@ -527,6 +575,24 @@ function renderForm(sexArg, editId) {
       f.menstrual_status = f.menstrual_status === b.dataset.ms ? null : b.dataset.ms;
       form.querySelectorAll("[data-ms]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.ms === f.menstrual_status)));
       refreshCycle();
+    } else if (b.dataset.pf || b.dataset.ch) {
+      const scope = b.dataset.pf ? "pf" : "ch";
+      const id = b.dataset[scope], opt = b.dataset.opt;
+      const fd = (scope === "pf" ? diary.profileFields : diary.fields).find((x) => x.id === id);
+      const bag = f[scope];
+      if (fd.type === "multi") {
+        const set = bag[id] instanceof Set ? bag[id] : (bag[id] = new Set());
+        if (set.has(opt)) set.delete(opt);
+        else {
+          set.add(opt);
+          if (opt === "none") [...set].forEach((x) => x !== "none" && set.delete(x)); // «Нет / Ничего из этого» исключает остальное
+          else set.delete("none");
+        }
+      } else {
+        bag[id] = bag[id] === opt ? null : opt; // повторное нажатие снимает ответ
+      }
+      form.querySelectorAll(`[data-${scope}="${id}"]`).forEach((x) =>
+        x.setAttribute("aria-pressed", String(fd.type === "multi" ? bag[id].has(x.dataset.opt) : bag[id] === x.dataset.opt)));
     } else if (b.dataset.ov) {
       f.overall = f.overall === b.dataset.ov ? null : b.dataset.ov;
       form.querySelectorAll("[data-ov]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.ov === f.overall)));
@@ -539,8 +605,16 @@ function renderForm(sexArg, editId) {
       form.querySelector(`[data-section="${t.dataset.na}"]`).classList.toggle("disabled-block", t.checked);
     } else if (t.dataset.reaction) {
       t.checked ? f.reactions.add(t.dataset.reaction) : f.reactions.delete(t.dataset.reaction);
+      showReactionWarn();
     }
   });
+  function showReactionWarn() {
+    const box = document.getElementById("reaction-warn");
+    const msgs = tol.reactions.filter((r) => r.warn && f.reactions.has(r.id)).map((r) => r.warn);
+    box.textContent = msgs.join(" ");
+    box.hidden = !msgs.length;
+  }
+  showReactionWarn();
 
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -562,7 +636,7 @@ function renderForm(sexArg, editId) {
     };
     const $age = document.getElementById("age");
     if (!$age.value) return fail("Выберите возрастную группу", $age);
-    if (!$start.value) return fail("Укажите дату начала применения свечей", $start);
+    if (!$start.value) return fail("Укажите дату начала применения", $start);
 
     const nums = {};
     const checks = [
@@ -570,7 +644,7 @@ function renderForm(sexArg, editId) {
       ["cycle_day", document.getElementById("cday"), 1, 90, "День текущего цикла"],
     ];
     if (period !== "baseline") {
-      checks.push(["supp_count", document.getElementById("supp"), 0, 50, "Количество свечей"]);
+      if (tol.count) checks.push(["supp_count", document.getElementById("supp"), 0, tol.count.max, tol.count.label]);
       checks.push(["bp_sys", document.getElementById("bps"), 60, 260, "Верхнее давление"]);
       checks.push(["bp_dia", document.getElementById("bpd"), 30, 160, "Нижнее давление"]);
     }
@@ -581,7 +655,8 @@ function renderForm(sexArg, editId) {
     }
     const values = {};
     for (const s of diary.sections) {
-      if (f.na.has(s.id)) continue;
+      if (f.na.has(s.id) || !C.shownAt(s, period)) continue; // раздел, который в этот срок не задаётся
+
       for (const it of s.items) {
         if (it.type === "count") {
           const r = intOf(form.querySelector(`[data-count="${it.id}"]`), 0, it.max, it.label);
@@ -592,13 +667,29 @@ function renderForm(sexArg, editId) {
         }
       }
     }
-    const data = { values, na: [...f.na], notes: document.getElementById("notes").value.trim() };
+    const data = { values, na: [...f.na].filter((id) => C.shownAt(diary.sections.find((x) => x.id === id) || {}, period)),
+      notes: document.getElementById("notes").value.trim() };
+    // вопросы с вариантами (поля записи); пустые ответы не отправляются
+    if ((diary.fields || []).length) {
+      const groupsById = Object.fromEntries((diary.fieldGroups || []).map((g) => [g.id, g]));
+      const choices = {};
+      for (const fd of diary.fields) {
+        if (!C.shownAt(fd, period) || !C.shownAt(groupsById[fd.group] || {}, period)) continue;
+        if (fd.type === "text") {
+          const t = (form.querySelector(`[data-chtext="${fd.id}"]`) || {}).value;
+          if (t && t.trim()) choices[fd.id] = t.trim();
+        } else if (fd.type === "multi") {
+          if (f.ch[fd.id] instanceof Set && f.ch[fd.id].size) choices[fd.id] = [...f.ch[fd.id]];
+        } else if (f.ch[fd.id]) choices[fd.id] = f.ch[fd.id];
+      }
+      data.choices = choices;
+    }
     if (sex === "female") {
       data.menstrual_status = f.menstrual_status;
       data.cycle_day = f.menstrual_status === "menopause" ? null : nums.cycle_day;
     }
     if (period !== "baseline") {
-      data.supp_count = nums.supp_count;
+      if (tol.count) data.supp_count = nums.supp_count;
       if (tol.bloodPressure) { data.bp_sys = nums.bp_sys; data.bp_dia = nums.bp_dia; }
       data.reactions = [...f.reactions];
       data.other_reactions = document.getElementById("other").value.trim();
@@ -608,7 +699,8 @@ function renderForm(sexArg, editId) {
       sex,
       period,
       filled_at: filledAt,
-      profile: { age_group: $age.value, start_date: $start.value, cycle_day_at_start: sex === "female" ? nums.cycle_day_at_start : null },
+      profile: { age_group: $age.value, start_date: $start.value, cycle_day_at_start: sex === "female" ? nums.cycle_day_at_start : null,
+        fields: Object.fromEntries((diary.profileFields || []).map((fd) => [fd.id, f.pf[fd.id] instanceof Set ? [...f.pf[fd.id]] : f.pf[fd.id]]).filter(([, v]) => v && v.length !== 0)) },
       data,
     };
     const btn = document.getElementById("save");
@@ -627,6 +719,19 @@ function renderForm(sexArg, editId) {
 }
 
 // ------------------------------------------------------------------ история
+// Ответ на вопрос с вариантами словами: «Да», «Лицо, шея».
+const choiceText = (fd, v) => (Array.isArray(v) ? v : [v]).map((x) => (fd.options || []).find((o) => o.id === x)?.label || x).join(", ");
+function choiceSummary(diary, d, groupId) {
+  const out = [];
+  for (const fd of diary.fields || []) {
+    if (fd.group !== groupId) continue;
+    const v = d.choices && d.choices[fd.id];
+    if (v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length)) continue;
+    out.push({ fd, text: fd.type === "text" ? v : choiceText(fd, v) });
+  }
+  return out;
+}
+
 function historyHtml(sex, profile, entries, { readOnly, title, ownerDelete }) {
   const schema = state.schema;
   const sorted = C.sortEntries(entries);
@@ -678,7 +783,7 @@ function historyHtml(sex, profile, entries, { readOnly, title, ownerDelete }) {
     const d = e.data;
     const list = (d.reactions || []).map((r) => reactLabel[r] || r);
     if ((d.other_reactions || "").trim()) list.push(d.other_reactions.trim());
-    const meta = [];
+    const meta = choiceSummary(schema.diaries[sex], d, "use").map(({ fd, text }) => `${fd.short || fd.label}: ${text.toLowerCase()}`);
     if (d.supp_count != null) meta.push(`свечей: ${d.supp_count}`);
     if (d.bp_sys != null || d.bp_dia != null) meta.push(`АД ${d.bp_sys ?? "?"}/${d.bp_dia ?? "?"}`);
     return `<li><div><div>${fmtDate(e.filled_at)} · ${esc(periodOf(e.period).label)}</div>
@@ -708,6 +813,12 @@ function historyHtml(sex, profile, entries, { readOnly, title, ownerDelete }) {
         <span>Анкет: <b>${sorted.length}</b></span>
         ${!readOnly && profile.id > 0 ? `<span>Номер участника: <b>${profile.id}</b></span>` : ""}
       </div>
+      ${(() => {
+        const pf = schema.diaries[sex].profileFields || [];
+        const rows = pf.filter((fd) => profile.profile && profile.profile[fd.id] !== undefined)
+          .map((fd) => `<span>${esc(fd.label.replace(/\s*\(.*$/, ""))}: <b>${esc(choiceText(fd, profile.profile[fd.id]))}</b></span>`);
+        return rows.length ? `<details class="profile-edit"><summary>Особенности кожи</summary><div class="kv profile-kv">${rows.join("")}</div></details>` : "";
+      })()}
     </section>
 
     ${metrics ? `<div class="legend"><span class="badge better">улучшение</span><span class="badge same">без изменений</span><span class="badge worse">ухудшение</span>
@@ -723,6 +834,14 @@ function historyHtml(sex, profile, entries, { readOnly, title, ownerDelete }) {
 
     <section class="card">${head(headingIcon("Общая оценка"), "Общая субъективная оценка")}
       ${overallRows ? `<ul class="list">${overallRows}</ul>` : '<p class="muted">Оценка появится после первой анкеты на фоне применения.</p>'}</section>
+
+    ${(() => {
+      const fin = sorted.map((e) => ({ e, rows: choiceSummary(schema.diaries[sex], e.data, "final") })).filter((x) => x.rows.length);
+      if (!fin.length) return "";
+      const last = fin[fin.length - 1];
+      return `<section class="card">${head(headingIcon("Итог месяца"), "Итог месяца")}<ul class="list">${last.rows.map(({ fd, text }) =>
+        `<li><span>${esc(fd.label)}</span><span>${esc(fd.type === "text" ? text : text)}</span></li>`).join("")}</ul></section>`;
+    })()}
 
     <section class="card">${head(headingIcon("Нежелательные реакции"), "Нежелательные реакции")}
       ${tolRows ? `<ul class="list">${tolRows}</ul>` : '<p class="muted">Нет анкет на фоне применения.</p>'}</section>
@@ -883,7 +1002,7 @@ function renderParticipant(pid) {
   }
   setTheme(p.sex);
   $app.innerHTML = `<div class="page">${backLink("#/results", "Все результаты")}
-    ${historyHtml(p.sex, p, entries, { readOnly: true, ownerDelete: !!api.ownerDeleteEntry, title: `Участник № ${p.id} · ${p.sex === "female" ? "Ж" : "М"}` })}
+    ${historyHtml(p.sex, p, entries, { readOnly: true, ownerDelete: !!api.ownerDeleteEntry, title: `Участник № ${p.id} · ${SEX_SHORT[p.sex] || ""}` })}
     ${ownerToolsHtml(p)}</div>`;
   mountHistoryChart(p.sex, p, entries);
   mountOwnerTools(p);
@@ -978,9 +1097,10 @@ function renderDashboard() {
   const fl = state.filters;
   const st = C.ownerStats(schema, state.ownerData, fl);
   const opt = (v, label, cur) => `<option value="${v}" ${v === cur ? "selected" : ""}>${esc(label)}</option>`;
-  const sexOpts = [["all", "Все"], ["female", "Женщины"], ["male", "Мужчины"]].map(([v, l]) => opt(v, l, fl.sex)).join("");
+  const sexOpts = [["all", "Все"], ["female", "Женщины — суппозитории"], ["male", "Мужчины"], ["solaris", "Крем SOLARIS"]].map(([v, l]) => opt(v, l, fl.sex)).join("");
   const ageOpts = opt("all", "Все", fl.age) + schema.ageGroups.map((a) => opt(a.id, a.label, fl.age)).join("");
   const perOpts = opt("any", "Любая (последняя анкета)", fl.period) + schema.periods.filter((p) => p.day).map((p) => opt(p.id, p.label, fl.period)).join("");
+  const diaries = C.diaryIds(schema);
   const maxAge = Math.max(1, ...st.ages.map((a) => a.n));
 
   const ageBars = st.ages.map((a) => `<div class="bar-row"><span>${esc(a.label)}</span>
@@ -993,7 +1113,7 @@ function renderDashboard() {
        <div class="bars">${ov.cats.map((c) => `<div class="bar-row"><span>${esc(c.label)}</span><div class="bar"><i class="${c.group}" data-w="${c.pct}"></i></div><span class="num">${c.pct}%</span></div>`).join("")}</div>`
     : '<p class="muted">Нет оценок.</p>';
 
-  const indTables = ["female", "male"].filter((s) => st.indicators[s]).map((sex) => {
+  const indTables = diaries.filter((s) => st.indicators[s]).map((sex) => {
     let rows = "";
     let lastSec = null;
     for (const r of st.indicators[sex]) {
@@ -1011,11 +1131,11 @@ function renderDashboard() {
       <tbody>${rows}</tbody></table></div></section>`;
   }).join("");
 
-  const dynOpts = ["female", "male"].filter((s) => st.indicators[s]).map((sex) =>
+  const dynOpts = diaries.filter((s) => st.indicators[s]).map((sex) =>
     schema.diaries[sex].sections.map((s) => `<optgroup label="${esc(schema.diaries[sex].title)} — ${esc(s.title)}">${
       s.items.map((it) => `<option value="${it.id}">${esc(it.label)}</option>`).join("")}</optgroup>`).join("")).join("");
 
-  const reactBlocks = ["female", "male"].filter((s) => st.reactions[s]).map((sex) => {
+  const reactBlocks = diaries.filter((s) => st.reactions[s]).map((sex) => {
     const rb = st.reactions[sex];
     return `<h3 class="hd-heading">${diaryIcon(sex, { size: "small" })}<span>${esc(schema.diaries[sex].title)}</span> <span class="muted small">(участников с анкетами на фоне применения: ${rb.base})</span></h3>
       <div class="bars">${rb.list.map((r) => `<div class="bar-row"><span class="bar-label">${reactionIcon(r.id, { size: "small" })}<span>${esc(r.label)}</span></span><div class="bar"><i class="worse" data-w="${r.pct}"></i></div><span class="num">${r.pct}%</span></div>`).join("")}</div>`;
@@ -1025,7 +1145,7 @@ function renderDashboard() {
     const last = p.entries[p.entries.length - 1];
     const days = C.daysBetween(p.start_date, last.filled_at);
     const nDel = p.entries.filter((e) => e.deleted_at).length;
-    return `<li><div><b>Участник № ${p.id}</b> <span class="meta">· ${p.sex === "female" ? "Ж" : "М"} · ${esc(ageLabel(p.age_group))}</span>
+    return `<li><div><b>Участник № ${p.id}</b> <span class="meta">· ${SEX_SHORT[p.sex] || ""} · ${esc(ageLabel(p.age_group))}</span>
       ${p.deleted_at ? '<span class="badge worse">удалил историю</span>' : nDel ? `<span class="badge same">удалено анкет: ${nDel}</span>` : ""}
       <div class="meta">${p.entries.length} ${plural(p.entries.length, "анкета", "анкеты", "анкет")} · последняя: ${esc(periodOf(last.period).label)}, ${fmtDuration(days).replace(/ \(.*\)$/, "")}</div></div>
       <a class="btn small ghost" href="#/results/p/${p.id}">История${icon("chevron-right", { color: false })}</a></li>`;
@@ -1035,14 +1155,15 @@ function renderDashboard() {
     <div class="card-head">${head(icon("chart-pie", { size: "tile" }), "Все результаты", "h1")}<button class="btn small ghost" id="reload">${icon("refresh-cw", { color: false })}Обновить</button></div>
     <div class="stats">
       <div class="stat">${icon("users", { size: "small", cls: "ic-cyan" })}<div class="n">${st.total}</div><div class="l">участников</div></div>
-      <div class="stat">${diaryIcon("female", { size: "small" })}<div class="n">${st.female}</div><div class="l">женщин</div></div>
-      <div class="stat">${diaryIcon("male", { size: "small" })}<div class="n">${st.male}</div><div class="l">мужчин</div></div>
+      <div class="stat">${diaryIcon("female", { size: "small" })}<div class="n">${st.byDiary.female}</div><div class="l">женщин</div></div>
+      <div class="stat">${diaryIcon("male", { size: "small" })}<div class="n">${st.byDiary.male}</div><div class="l">мужчин</div></div>
+      ${diaries.includes("solaris") ? `<div class="stat">${diaryIcon("solaris", { size: "small" })}<div class="n">${st.byDiary.solaris}</div><div class="l">крем SOLARIS</div></div>` : ""}
       <div class="stat">${icon("file-text", { size: "small" })}<div class="n">${st.entriesCount}</div><div class="l">заполненных дневников${st.deletedCount ? `, из них удалено участниками: ${st.deletedCount}` : ""}</div></div>
     </div>
     <section class="card">
       <details class="filters-box" ${state.filtersOpen ? "open" : ""}><summary><h2 class="hd-heading">${icon("sliders-horizontal")}<span>Фильтры и экспорт</span>${icon("chevron-right", { color: false, cls: "sum-chev" })}</h2></summary>
       <div class="filters">
-        <div><label for="fsex">Пол</label><select id="fsex">${sexOpts}</select></div>
+        <div><label for="fsex">Дневник</label><select id="fsex">${sexOpts}</select></div>
         <div><label for="fage">Возраст</label><select id="fage">${ageOpts}</select></div>
         <div><label for="fper">Продолжительность применения</label><select id="fper">${perOpts}</select></div>
         <div><label for="fdel">Удалённые участниками анкеты</label><select id="fdel">
@@ -1097,7 +1218,7 @@ function renderDashboard() {
   const sel = document.getElementById("dyn-item");
   if (!sel) return;
   if (state.dynItem && sel.querySelector(`option[value="${state.dynItem}"]`)) sel.value = state.dynItem;
-  const allItems = [...C.indicators(schema, "female"), ...C.indicators(schema, "male")];
+  const allItems = C.diaryIds(schema).flatMap((sx) => C.indicators(schema, sx));
   const draw = () => {
     destroyCharts();
     state.dynItem = sel.value;
