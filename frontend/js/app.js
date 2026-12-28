@@ -248,7 +248,7 @@ function renderHome() {
       ? `${n} ${plural(n, "анкета", "анкеты", "анкет")} · ${fmtDuration(C.daysBetween(p.start_date, todayIso())).replace(/ \(.*\)$/, "")}`
       : "Начать дневник";
     return `<a class="choice-btn ${sex}" href="#/fill/${sex}">${diaryIcon(sex, { size: "hero", cls: "ico" })}
-      <span><span class="t">${esc(d.title)}</span>
+      <span><span class="t">${esc(d.tile || d.title)}</span>
       ${d.product ? `<span class="s">${esc(d.product)}</span>` : ""}
       <span class="st">${esc(status)}</span></span></a>`;
   };
