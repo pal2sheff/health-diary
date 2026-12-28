@@ -599,7 +599,6 @@ details.people summary h2 { display: flex; }
 body.solaris { --accent: var(--solaris); }
 .choice-btn.solaris .st { color: var(--solaris); }
 .choice:not(.single) > .choice-btn:nth-child(3):last-of-type { grid-column: 1 / -1; }
-.choice:not(.single) > .choice-btn.solaris { flex-direction: row; align-items: center; gap: 14px; min-height: 0; }
 .field-group { margin-bottom: 16px; }
 .field-group:last-child { margin-bottom: 0; }
 .field-group .label { display: block; font-weight: 600; margin-bottom: 8px; }

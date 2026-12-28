@@ -249,6 +249,7 @@ function renderHome() {
       : "Начать дневник";
     return `<a class="choice-btn ${sex}" href="#/fill/${sex}">${diaryIcon(sex, { size: "hero", cls: "ico" })}
       <span><span class="t">${esc(d.title)}</span>
+      ${d.product ? `<span class="s">${esc(d.product)}</span>` : ""}
       <span class="st">${esc(status)}</span></span></a>`;
   };
   const hasHistory = state.mine.entries.length > 0;
