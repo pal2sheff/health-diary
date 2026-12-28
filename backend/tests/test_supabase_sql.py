@@ -210,6 +210,23 @@ def test_push_solaris_stops_after_five_weeks(db):
     anon(db, "select hd_owner_logout(%s)", tok)
 
 
+def test_push_two_diaries_one_notification(db):
+    """Участница в двух исследованиях: одно уведомление на подписку, в нём перечислены оба дневника."""
+    db.execute("select hd_set_vapid(%s, %s)", ("B" + "x" * 86, "y" * 43))
+    tok = anon(db, "select hd_owner_activate(%s)", "owner-code-for-tests")["token"]
+    c = cid()
+    s1 = sub()
+    anon(db, "select hd_push_subscribe(%s, %s, %s, %s)", c, s1, 0, "UTC")
+    save(db, c, payload())
+    save(db, c, sol())
+    db.execute("update hd_participants set start_date = current_date - 3 where client_hash = (select client_hash from hd_push where endpoint = %s)", (s1["endpoint"],))
+    db.execute("delete from hd_entries where filled_at = current_date")
+    items = [i for i in anon(db, "select hd_owner_push_due(%s)", tok)["items"] if i["endpoint"] == s1["endpoint"]]
+    assert len(items) == 1 and items[0]["sexes"] == ["female", "solaris"] and items[0]["day"] == 3
+    anon(db, "select hd_delete_all(%s, %s)", c, None)
+    anon(db, "select hd_owner_logout(%s)", tok)
+
+
 def test_push_validation_and_access(db):
     with pytest.raises(psycopg.errors.RaiseException):
         anon(db, "select hd_push_subscribe(%s, %s, %s, %s)", cid(), {"endpoint": "http://x", "keys": {}}, 20, "UTC")

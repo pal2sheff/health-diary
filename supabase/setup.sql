@@ -847,8 +847,10 @@ begin
     'vapid_private', (select vapid_private from hd_config where id = 1),
     'items', coalesce((
       select jsonb_agg(x) from (
-        select distinct on (s.id) jsonb_build_object('id', s.id, 'endpoint', s.endpoint, 'p256dh', s.p256dh,
-               'auth', s.auth, 'sex', p.sex, 'day', (now() at time zone s.tz)::date - p.start_date) as x
+        -- одно уведомление на подписку; если сегодня положено заполнить несколько дневников — перечислены все
+        select jsonb_build_object('id', s.id, 'endpoint', s.endpoint, 'p256dh', s.p256dh,
+               'auth', s.auth, 'sex', min(p.sex), 'sexes', jsonb_agg(distinct p.sex),
+               'day', min((now() at time zone s.tz)::date - p.start_date)) as x
         from hd_push s
         join hd_participants p on p.client_hash = s.client_hash
         cross join lateral (select (now() at time zone s.tz) as lt) t
@@ -858,7 +860,7 @@ begin
                or ((t.lt::date - p.start_date) between 15 and coalesce((select l.id::int from hd_lists l where l.kind = 'lastday' and l.sex = p.sex), 84)
                and (t.lt::date - p.start_date) % 7 = 0))
           and not exists (select 1 from hd_entries e where e.participant_id = p.id and e.filled_at = t.lt::date)
-        order by s.id, p.sex
+        group by s.id, s.endpoint, s.p256dh, s.auth
       ) q), '[]'::jsonb));
 end $$;
 

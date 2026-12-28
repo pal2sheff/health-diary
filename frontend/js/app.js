@@ -227,13 +227,42 @@ function memoInfo() {
 const KEY_DIARY = "hd.diarySex";
 const getChosen = () => { try { return localStorage.getItem(KEY_DIARY); } catch { return null; } };
 const setChosen = (sex) => { try { sex ? localStorage.setItem(KEY_DIARY, sex) : localStorage.removeItem(KEY_DIARY); } catch { /* ignore */ } };
+// Дополнительные исследования, которые участник добавил кнопкой «Добавить исследование».
+// После первой анкеты дневник определяется историей, до неё — этим списком.
+const KEY_EXTRA = "hd.extraDiaries";
+const getExtra = () => { try { const a = JSON.parse(localStorage.getItem(KEY_EXTRA) || "[]"); return Array.isArray(a) ? a : []; } catch { return []; } };
+const setExtra = (list) => { try { localStorage.setItem(KEY_EXTRA, JSON.stringify([...new Set(list)])); } catch { /* ignore */ } };
 function visibleDiaries() {
   const all = Object.keys(state.schema.diaries);
-  if (state.owner) return all; // владельцу для проверки доступны оба дневника
+  if (state.owner) return all; // владельцу для проверки доступны все дневники
   const saved = state.mine.profiles.map((p) => p.sex);
-  if (saved.length) return all.filter((s) => saved.includes(s));
+  const extra = getExtra();
+  if (saved.length) return all.filter((s) => saved.includes(s) || extra.includes(s));
   const chosen = getChosen();
-  return all.includes(chosen) ? [chosen] : all;
+  if (all.includes(chosen)) return all.filter((s) => s === chosen || extra.includes(s));
+  return all;
+}
+// Исследования, которые ещё можно добавить
+const addableDiaries = () => (state.owner || !diaryLocked() ? [] : Object.keys(state.schema.diaries).filter((s) => !visibleDiaries().includes(s)));
+
+// Выбор исследования из списка; возвращает код дневника или null.
+function pickDiary(list) {
+  return new Promise((resolve) => {
+    const dlg = document.createElement("div");
+    dlg.className = "modal";
+    dlg.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="pd-t"><h2 id="pd-t">Добавить исследование</h2>
+      <p class="muted">Выберите исследование, в котором вы участвуете.</p>
+      <div class="radio-list">${list.map((sx) => { const d = state.schema.diaries[sx];
+        return `<button type="button" class="chip" data-pick="${sx}"><b>${esc(d.tile || d.title)}</b><br><span class="muted">${esc(d.product || "")}</span></button>`; }).join("")}</div>
+      <div class="actions"><button class="btn ghost" data-a="no">Отмена</button></div></div>`;
+    document.body.appendChild(dlg);
+    const done = (v) => { dlg.remove(); resolve(v); };
+    dlg.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-pick]");
+      if (b) done(b.dataset.pick);
+      else if (e.target === dlg || e.target.closest('[data-a="no"]')) done(null);
+    });
+  });
 }
 const diaryLocked = () => !state.owner && (state.mine.profiles.length > 0 || !!getChosen());
 
@@ -264,6 +293,11 @@ function renderHome() {
     ${(() => { const vis = visibleDiaries(); return `<div class="choice${vis.length === 1 ? " single" : ""}">${vis.map(btn).join("")}</div>`; })()}
     ${!state.owner && !state.mine.profiles.length && getChosen() ? '<p class="center small"><button type="button" class="linklike" id="change-diary">Выбрать другой дневник</button></p>' : ""}
     ${homeReminders ? remindersHtml() : ""}
+    ${addableDiaries().length ? `<div class="choice">
+      <button type="button" class="choice-btn plain row-card" id="add-study">${icon("clipboard-pen-line", { size: "tile", cls: "ic-cyan" })}
+        <span class="rc-text"><span class="t">Добавить исследование</span><span class="s">Если вы участвуете ещё в одном</span></span>
+        ${icon("chevron-right", { color: false, cls: "rc-chev" })}</button>
+    </div>` : ""}
     ${hasHistory ? `<div class="choice">
       <a class="choice-btn plain row-card" href="#/history">${icon("chart-no-axes-combined", { size: "tile" })}
         <span class="rc-text"><span class="t">Моя история</span><span class="s">Динамика показателей</span></span>
@@ -286,6 +320,15 @@ function renderHome() {
     setChosen(sex);
     location.hash = `#/fill/${sex}`;
   }));
+  const addBtn = document.getElementById("add-study");
+  if (addBtn) addBtn.addEventListener("click", async () => {
+    const sex = await pickDiary(addableDiaries());
+    if (!sex) return;
+    const d = state.schema.diaries[sex];
+    if (!(await askConfirm(`Добавить исследование «${d.tile || d.title} — ${d.product || ""}»? На главном экране появится ещё одна плитка.`, "Добавить"))) return;
+    setExtra([...getExtra(), sex]);
+    location.hash = `#/fill/${sex}`;
+  });
   const change = document.getElementById("change-diary");
   if (change) change.addEventListener("click", () => { setChosen(null); renderHome(); });
   if (homeReminders) {
@@ -923,6 +966,7 @@ function renderMyHistory(sexArg) {
       } else if (all && await askConfirm("Удалить всю историю этого дневника с этого устройства? Анкеты сохранятся у исследователя в обезличенном виде.")) {
         const res = await api.removeAll(sex);
         state.mine = { profiles: res.profiles, entries: res.entries };
+        setExtra(getExtra().filter((x) => x !== sex)); // исследование убрано и с главного экрана
         if (!res.profiles.length) setChosen(null);
         toast("История удалена");
       }
